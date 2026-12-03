@@ -49,7 +49,7 @@ commands to list, review, repair or merge selected pull requests.`,
 		return nil
 	}
 	root.PersistentFlags().StringVarP(&configPath, "config", "c", "", "config file (default ~/.config/deps-handler/config.yaml)")
-	root.AddCommand(newInitCmd(), newDependabotCmd(), newStatusCmd(), newReposCmd(), newVerdictsCmd(), newPRCmd())
+	root.AddCommand(newInitCmd(), newDependabotCmd(), newStatusCmd(), newReposCmd(), newDriftCmd(), newVerdictsCmd(), newPRCmd())
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
 	// Cobra's help prints the usage for an unknown topic and succeeds:
 	// a topic that names no command is a usage error like any other.

@@ -33,6 +33,29 @@ func TestDemo(t *testing.T) {
 	}
 }
 
+// drift compares the demo's fictional dependency graphs without a request.
+func TestDemoDriftOffline(t *testing.T) {
+	oldTransport := http.DefaultTransport
+	http.DefaultTransport = demoNoNetwork{t}
+	t.Cleanup(func() { http.DefaultTransport = oldTransport })
+	os.Remove(filepath.Join(os.Getenv("XDG_CACHE_HOME"), "deps-handler", "drift-sboms.json"))
+	code, out, stderr := run("drift")
+	if code != 0 || stderr != "" {
+		t.Fatalf("code %d, %s\n%s", code, stderr, out)
+	}
+	for _, want := range []string{"react", "major", "19.0.0", "2 of 3", "golang.org/x/net", "actions/setup-node", "unordered", "dependency graphs: 5 read from GitHub"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "@esbuild") || strings.Contains(out, "tslib") || strings.Contains(out, "cobra") {
+		t.Errorf("platform binary, transitive or aligned package shown:\n%s", out)
+	}
+	if code, out, _ := run("drift", "--package", "react"); code != 0 || !strings.Contains(out, "dependency graphs: 0 read from GitHub, 5 cached") || !strings.Contains(out, "17.0.2  acme/billing") {
+		t.Errorf("code %d:\n%s", code, out)
+	}
+}
+
 // Exercise the production command/service paths with the demo factories intact.
 // No executable or HTTP request is available as a fallback for these doubles.
 func TestDemoPRCommandsOffline(t *testing.T) {

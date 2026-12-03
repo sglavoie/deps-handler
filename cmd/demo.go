@@ -42,6 +42,7 @@ func init() {
 		return demo.TaskAgent{AgentName: name}, nil
 	}
 	newPRWorkspace = func(root string) pr.Workspace { return &demo.PRWorkspace{Client: prClient, Root: root} }
+	newDependencyClient = func() (github.DependencyClient, error) { return demo.Dependencies{}, nil }
 	client := demo.NewClient()
 	newClient = func() (github.Client, error) { return client, nil }
 	newAgent = func(config.Agent, string) (review.Agent, error) { return demo.Agent{}, nil }

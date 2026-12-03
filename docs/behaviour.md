@@ -462,6 +462,65 @@ an invoked `dh` symlink and an explicit config path. `--stdout` prints only
 the config, without discovery guidance or counts. Discovery does not fetch open
 PR counts; run `status` to see them.
 
+## Version drift
+
+`deps-handler drift` reads each selected repository's dependency graph and
+groups its packages by version. Repositories are selected as `dependabot`
+selects them: `skip: true` repositories are left out unless named with
+`--repo` or added with `--include-skipped`. Nothing is written to GitHub.
+
+**Source.** For each repository, drift asks GitHub to generate an SBOM of
+the default branch (`dependency-graph/sbom/generate-report`), polls the
+report URL GitHub returns (only an `api.github.com` fetch-report URL is
+accepted) at the interval GitHub advertises for up to three minutes, and
+downloads the finished SPDX document from the short-lived storage URL the
+report redirects to. The download receives no GitHub credentials, and its
+signed URL never appears in errors. Documents over 64 MiB are refused.
+Four repositories are read at a time; a transient failure is retried once.
+
+**Direct dependencies.** A package is direct when the repository's own
+package (what the document `DESCRIBES`) `DEPENDS_ON` it. GitHub builds a
+real tree for some ecosystems only; where it lists every package under the
+repository, every package counts as direct. Without `--transitive`, npm
+packages whose names hold an operating system followed by an architecture
+(`@esbuild/linux-x64`, `lightningcss-darwin-arm64`) are also left out.
+
+**Comparison.** Packages match on ecosystem and name, without case; Python
+names are normalized as PEP 503 does. Versions are ordered as semver
+orders them, after any range operator or `v` prefix, with trailing
+wildcards (`4.*.*`, as GitHub records an action pinned to `v4`) and Python
+pre-releases (`21.10b0`) understood. The drift level compares the newest and
+oldest orderable versions: a different first number is `major`, a
+different second `minor`, anything else `patch`. Versions that cannot be
+ordered, such as commits, sort after the others; with fewer than two
+orderable versions the package is `unordered` and has no newest. A
+repository is behind when it uses an older orderable version, even beside
+the newest. Packages are listed by level, then by how many repositories
+are behind, how many use the package, ecosystem and name.
+
+**Filters.** Only packages two or more repositories use are shown
+(`--min-repos`), and only drifting ones (`--all` adds the aligned).
+`--ecosystem` takes package URL types or the aliases `go`, `actions`,
+`pip`, `python`, `ruby`, `rust`, `php`, `node` and `dotnet`. `--package`
+takes a name or `ecosystem:name`; naming packages also shows aligned ones,
+lowers `--min-repos` to 1 unless it was given, and adds the version each
+repository uses below the table.
+
+**Cache and limits.** GitHub allows 100 SBOM reports an hour. Each SBOM is
+kept for six hours in `drift-sboms.json` under the cache directory;
+`--refresh` ignores it. Once GitHub refuses a report for its rate limit,
+the repositories not yet read are reported as not read rather than asked.
+An unreadable cache is replaced. A renamed or transferred repository is
+read under its new name, with a note to update the config.
+
+**Exit status.** 0 when every repository was read, 1 when one could not be
+(its error is listed, and the others are still compared), 2 for usage
+errors and 130 when interrupted. Drift alone never fails the command.
+`--json` prints `{"repos": [...], "packages": [...]}`: each repository with
+`cached`, `fetched_at`, `packages`, and `renamed_to` or `error` when set;
+each package with `ecosystem`, `name`, `drift`, `newest`, `versions`
+(`version` and `repos`), `repos` and `behind`.
+
 ## Scripting
 
 A dry run never writes to GitHub, so `deps-handler dependabot` is safe to

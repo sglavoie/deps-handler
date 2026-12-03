@@ -99,6 +99,8 @@ deps-handler init                         # write an example config, then list y
 deps-handler init --discover              # or fill it with your repos that use Dependabot
 deps-handler status                       # compact, read-only Dependabot overview (--owner)
 deps-handler repos                        # effective policy per repo (--json, -r, --owner)
+deps-handler drift                        # packages your repos use at different versions
+deps-handler drift --package react        # where one package stands in each repo
 deps-handler dependabot                   # dry run: report only
 deps-handler dependabot --apply           # merge safe PRs
 deps-handler dependabot --open            # only repos with open Dependabot PRs
@@ -123,6 +125,40 @@ deps-handler verdicts acme/Storefront --json  # one repo's, with concerns
 Configured repository and owner filters suggest a nearby name when you make
 a typo, for example `-r storefrnt` suggests `storefront`. The command still
 exits 2; it never selects the suggestion automatically.
+
+### Spot version drift across repositories
+
+`dh drift` compares the dependencies of your configured repositories and
+lists the packages they use at different versions, widest drift first:
+
+```text
+╭────────────────────────────────┬───────┬────────┬────────┬───────────────────────────────────╮
+│ PACKAGE                        │ DRIFT │ NEWEST │ BEHIND │ VERSIONS                          │
+├────────────────────────────────┼───────┼────────┼────────┼───────────────────────────────────┤
+│ react npm                      │ major │ 19.0.0 │ 2 of 3 │ 19.0.0 ×1 · 18.3.1 ×1 · 17.0.2 ×1 │
+│ actions/checkout githubactions │ major │ 4.*.*  │ 1 of 5 │ 4.*.* ×4 · 3.*.* ×1               │
+│ typescript npm                 │ minor │ 5.7.2  │ 2 of 3 │ 5.7.2 ×1 · 5.6.3 ×2               │
+╰────────────────────────────────┴───────┴────────┴────────┴───────────────────────────────────╯
+```
+
+It shows where Dependabot is quiet: a pinned range, an `ignore` or a
+missing ecosystem leaves a repository behind without a PR to say so.
+`--package react` (or `npm:react`, `go:golang.org/x/net`) lists the version
+each repository uses, `--ecosystem npm` narrows to one ecosystem, `--all`
+adds the packages that are already aligned, and `--repo` / `--owner` select
+repositories as `dependabot` does. Table, `--list` (one line per package
+version) and `--json` output are available.
+
+Dependencies come from GitHub's dependency graph, exported as an SBOM for
+each repository's default branch, so nothing is checked out. The dependency
+graph must be enabled (it is by default for public repositories). Only
+direct dependencies are compared unless you pass `--transitive`, and
+platform builds such as `@esbuild/linux-x64` are left out with them, since
+they move with the package that installs them. Actions pinned to commits
+cannot be ordered: they are shown but never counted as newest or behind.
+GitHub generates at most 100 SBOMs an hour, so each is cached for six hours;
+`--refresh` generates them again. A repository that cannot be read is
+reported and makes the command exit 1, after the others are compared.
 
 ### List open PRs
 
@@ -510,6 +546,7 @@ go run -tags demo .                              # help and a status pointer
 go run -tags demo . status                       # compact Dependabot overview
 go run -tags demo . dependabot --open --review --apply
 go run -tags demo . verdicts
+go run -tags demo . drift                        # version drift across the repos
 go run -tags demo . pr list
 go run -tags demo . pr merge                     # preview merge gates
 go run -tags demo . pr merge --apply
@@ -780,7 +817,7 @@ discarded and cannot become a cached approval for a later run.
 `init`, `repos` and `verdicts` also exit `1` if their output cannot be
 written, including confirmations after a config or cache change.
 
-Report commands (`dependabot`, `repos`, `verdicts`, and `pr list`, `merge`,
+Report commands (`dependabot`, `repos`, `drift`, `verdicts`, and `pr list`, `merge`,
 `handle`, `diagnose`, `fix`, `rerun`, `eval`) default to bordered tables, with
 colors on a terminal and wrapped cells for long values. Use `--list` for the original output or `--json`
 for machine-readable output; `--table` explicitly selects the default.
