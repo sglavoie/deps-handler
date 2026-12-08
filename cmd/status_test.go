@@ -55,7 +55,7 @@ func TestStatusSharesDryRunWithoutWritesOrReviews(t *testing.T) {
 		"o/busy: 1 would merge / 0 waiting / 1 held / 1 failing",
 		"o/behind: 0 would merge / 1 waiting / 0 held / 0 failing",
 		"total: 1 would merge / 1 waiting / 1 held / 1 failing",
-		"next: deps-handler dependabot -c " + cfg + " --apply",
+		"next: " + commandPrefix + " dependabot -c " + cfg + " --apply",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
@@ -105,7 +105,7 @@ func TestStatusOwnerSelection(t *testing.T) {
 	if !strings.Contains(out, "acme/one: 1 would merge") || strings.Contains(out, "other/two") {
 		t.Fatalf("owner filter not applied:\n%s", out)
 	}
-	if want := "next: deps-handler dependabot -c " + cfg + " --owner acme --apply"; !strings.Contains(out, want) {
+	if want := "next: " + commandPrefix + " dependabot -c " + cfg + " --owner acme --apply"; !strings.Contains(out, want) {
 		t.Errorf("missing %q:\n%s", want, out)
 	}
 	for _, args := range [][]string{{"--owner", "nobody"}, {"--owner", ""}, {"--owner", "acme/one"}, {"--repo", "acme/one"}} {

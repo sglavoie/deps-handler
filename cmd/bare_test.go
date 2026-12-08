@@ -63,10 +63,11 @@ func TestDisplayCommandPreservesInvocationAndConfig(t *testing.T) {
 	configPath = "my config.yaml"
 	for _, name := range []string{"/bin/dh", "dh.exe", "deps-handler"} {
 		os.Args = []string{name}
-		want := "dh status -c 'my config.yaml'"
-		if name == "deps-handler" {
-			want = "deps-handler status -c 'my config.yaml'"
+		prefix := commandPrefix
+		if prefix == "deps-handler" && name != "deps-handler" {
+			prefix = "dh"
 		}
+		want := prefix + " status -c 'my config.yaml'"
 		if got := displayCommand("status"); got != want {
 			t.Errorf("%s: %s", name, got)
 		}

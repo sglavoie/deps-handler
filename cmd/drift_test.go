@@ -71,7 +71,7 @@ func TestDriftTableJSONAndCache(t *testing.T) {
 		"3 packages drift across 3 repos",
 		"dependency graphs: 3 read from GitHub",
 		"note: o/cli is now o/cli-tool on GitHub; update the config",
-		"see each repo's version: deps-handler drift --package npm:react -c " + cfg,
+		"see each repo's version: " + commandPrefix + " drift --package npm:react -c " + cfg,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)

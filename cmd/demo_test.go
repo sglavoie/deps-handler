@@ -33,6 +33,15 @@ func TestDemo(t *testing.T) {
 	}
 }
 
+func TestDemoStatusApplyHint(t *testing.T) {
+	_, cfg := runFixture(t)
+	code, out, stderr := run("status", "-c", cfg, "--owner", "o")
+	want := "next: go run -tags demo . dependabot -c " + shellQuote(cfg) + " --owner o --apply\n"
+	if code != 0 || !strings.HasSuffix(out, want) {
+		t.Fatalf("status exited %d: %s\n%s\nwant final line %q", code, stderr, out, want)
+	}
+}
+
 // drift compares the demo's fictional dependency graphs without a request.
 func TestDemoDriftOffline(t *testing.T) {
 	oldTransport := http.DefaultTransport

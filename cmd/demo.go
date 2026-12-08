@@ -21,6 +21,7 @@ import (
 // repository or the state of a real install.
 func init() {
 	Version += "+demo"
+	commandPrefix = "go run -tags demo ."
 	prExtraCommandsAvailable = false
 	dir := demoDir()
 	for _, v := range []string{"XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {

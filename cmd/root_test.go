@@ -333,7 +333,7 @@ func TestInitWritesExampleOnce(t *testing.T) {
 	t.Cleanup(func() { ExampleConfig = old })
 	ExampleConfig = []byte("repos:\n  - o/a\n")
 	path := filepath.Join(t.TempDir(), "sub", "config.yaml")
-	if code, out, stderr := run("init", "-c", path); code != 0 || !strings.Contains(out, "wrote "+path) || !strings.Contains(out, "`deps-handler repos -c "+path+"`") {
+	if code, out, stderr := run("init", "-c", path); code != 0 || !strings.Contains(out, "wrote "+path) || !strings.Contains(out, "`"+commandPrefix+" repos -c "+path+"`") {
 		t.Fatalf("init: code %d, %q, %q", code, out, stderr)
 	}
 	if code, out, _ := run("repos", "-c", path); code != 0 || !strings.Contains(out, "o/a") {
@@ -342,7 +342,7 @@ func TestInitWritesExampleOnce(t *testing.T) {
 	if err := os.WriteFile(path, []byte("repos: [o/mine]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, stderr := run("init", "-c", path); code != 1 || !strings.Contains(stderr, "already exists") || !strings.Contains(stderr, "`deps-handler init --force -c "+path+"`") {
+	if code, _, stderr := run("init", "-c", path); code != 1 || !strings.Contains(stderr, "already exists") || !strings.Contains(stderr, "`"+commandPrefix+" init --force -c "+path+"`") {
 		t.Fatalf("second init: code %d, %q", code, stderr)
 	}
 	if data, _ := os.ReadFile(path); string(data) != "repos: [o/mine]\n" {
@@ -427,7 +427,7 @@ func TestInitDiscoverFillsRepos(t *testing.T) {
 		return []string{"o/a", "o/b"}, nil
 	}
 	path := filepath.Join(t.TempDir(), "config.yaml")
-	if code, out, stderr := run("init", "-c", path, "--discover", "--owner", " o "); code != 0 || !slices.Equal(asked, []string{"o"}) || !strings.Contains(out, "`deps-handler dependabot -c "+path+"`") {
+	if code, out, stderr := run("init", "-c", path, "--discover", "--owner", " o "); code != 0 || !slices.Equal(asked, []string{"o"}) || !strings.Contains(out, "`"+commandPrefix+" dependabot -c "+path+"`") {
 		t.Fatalf("code %d, asked %q, output %q, stderr %q", code, asked, out, stderr)
 	}
 	data, _ := os.ReadFile(path)
@@ -438,7 +438,7 @@ func TestInitDiscoverFillsRepos(t *testing.T) {
 		t.Fatalf("repos: code %d:\n%s", code, out)
 	}
 	// The advice to replace it must discover again, not write the example.
-	if code, _, stderr := run("init", "-c", path, "--discover", "--owner", " o "); code != 1 || !strings.Contains(stderr, "`deps-handler init --force --discover --owner o -c "+path+"`") {
+	if code, _, stderr := run("init", "-c", path, "--discover", "--owner", " o "); code != 1 || !strings.Contains(stderr, "`"+commandPrefix+" init --force --discover --owner o -c "+path+"`") {
 		t.Fatalf("again: code %d, stderr %q", code, stderr)
 	}
 
@@ -463,14 +463,14 @@ func TestInitFlagMistakes(t *testing.T) {
 
 func TestMissingConfigSuggestsInit(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nope.yaml")
-	if _, _, stderr := run("repos", "-c", missing); !strings.Contains(stderr, "create one with `deps-handler init -c "+missing+"`") {
+	if _, _, stderr := run("repos", "-c", missing); !strings.Contains(stderr, "create one with `"+commandPrefix+" init -c "+missing+"`") {
 		t.Fatalf("stderr = %q", stderr)
 	}
 }
 
 func TestEmptyConfigSaysWhereToListRepos(t *testing.T) {
 	cfg := writeConfig(t, "defaults:\n  max_update_type: patch\nrepos:\n  # - o/a\n")
-	if code, _, stderr := run("dependabot", "-c", cfg); code != 1 || !strings.Contains(stderr, cfg+" lists no repos yet; list yours under repos:, or fill them in with `deps-handler init -c "+cfg+" --discover --force`") {
+	if code, _, stderr := run("dependabot", "-c", cfg); code != 1 || !strings.Contains(stderr, cfg+" lists no repos yet; list yours under repos:, or fill them in with `"+commandPrefix+" init -c "+cfg+" --discover --force`") {
 		t.Fatalf("code %d, stderr %q", code, stderr)
 	}
 }

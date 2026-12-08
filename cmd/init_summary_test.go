@@ -37,8 +37,12 @@ func TestDiscoverySummaryNextCommands(t *testing.T) {
 			if code != 0 || stderr != "" {
 				t.Fatalf("init = %d, %q, %q", code, out, stderr)
 			}
+			prefix := commandPrefix
+			if prefix == "deps-handler" {
+				prefix = name
+			}
 			for _, sub := range []string{"status", "dependabot"} {
-				if !strings.Contains(out, "`"+name+" "+sub+" -c '"+path+"'`") {
+				if !strings.Contains(out, "`"+prefix+" "+sub+" -c '"+path+"'`") {
 					t.Errorf("missing %s command with config path: %s", sub, out)
 				}
 			}
@@ -82,7 +86,7 @@ func TestDiscoverySummaryLimitAndStdout(t *testing.T) {
 					t.Errorf("unwrapped names: %q", line)
 				}
 			}
-			if !strings.Contains(out, "`deps-handler dependabot -c '"+path+"'`") {
+			if !strings.Contains(out, "`"+commandPrefix+" dependabot -c '"+path+"'`") {
 				t.Fatal(out)
 			}
 			written, err := os.ReadFile(path)

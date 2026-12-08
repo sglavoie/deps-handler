@@ -25,6 +25,9 @@ var (
 
 var configPath string
 
+// The demo uses its own invocation so following a hint stays in the demo.
+var commandPrefix = "deps-handler"
+
 func newRoot() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "deps-handler",
@@ -115,7 +118,7 @@ var stdoutIsTerminal = func(w io.Writer) bool {
 // displayCommand preserves an invoked dh symlink in new human-facing hints.
 func displayCommand(sub string) string {
 	line := command(sub)
-	if len(os.Args) > 0 && strings.EqualFold(strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"), "dh") {
+	if commandPrefix == "deps-handler" && len(os.Args) > 0 && strings.EqualFold(strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"), "dh") {
 		return "dh " + strings.TrimPrefix(line, "deps-handler ")
 	}
 	return line
@@ -247,10 +250,11 @@ func loadConfig() (*config.Config, error) {
 // command is the deps-handler command line to suggest for sub, naming the
 // config given with -c, as following the advice must not act on another.
 func command(sub string) string {
+	line := commandPrefix + " " + sub
 	if configPath == "" {
-		return "deps-handler " + sub
+		return line
 	}
-	return "deps-handler " + sub + " -c " + shellQuote(configPath)
+	return line + " -c " + shellQuote(configPath)
 }
 
 // shellQuote quotes s for a POSIX shell when it holds anything but the
