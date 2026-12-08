@@ -32,16 +32,21 @@ func DependabotAuthor(login string) bool {
 	return strings.EqualFold(login, "dependabot") || strings.EqualFold(login, "dependabot[bot]") || strings.EqualFold(login, "app/dependabot")
 }
 
-// GitHub appends "_<shortcode>" to enterprise managed usernames.
-var repositoryReference = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9-]*(?:_[A-Za-z0-9]{3,8})?)/([A-Za-z0-9_.-]+)$`)
+var repositoryOwner = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*(?:_[A-Za-z0-9]{3,8})?$`)
+var repositoryName = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+// ValidOwner accepts repository owners, including enterprise managed users with a shortcode suffix.
+func ValidOwner(owner string) bool {
+	return repositoryOwner.MatchString(owner)
+}
 
 // ParseRepository accepts an explicit owner/repo selector.
 func ParseRepository(value string) (owner, name string, err error) {
-	m := repositoryReference.FindStringSubmatch(value)
-	if m == nil || m[2] == "." || m[2] == ".." || strings.HasSuffix(m[2], ".git") {
+	owner, name, _ = strings.Cut(value, "/")
+	if !ValidOwner(owner) || !repositoryName.MatchString(name) || name == "." || name == ".." || strings.HasSuffix(name, ".git") {
 		return "", "", fmt.Errorf("invalid repository %q; use owner/repo", value)
 	}
-	return m[1], m[2], nil
+	return owner, name, nil
 }
 
 const openPRsQuery = `query($owner: String!, $name: String!, $after: String) {

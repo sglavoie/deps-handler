@@ -332,6 +332,16 @@ func TestParseRepoNames(t *testing.T) {
 	}
 }
 
+func TestParseManagedOwnerAlongsideOrdinaryRepo(t *testing.T) {
+	cfg, err := Parse([]byte("repos: [acme/ordinary, jane_acme/sample]"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Repos) != 2 || cfg.Repos[0].FullName() != "acme/ordinary" || cfg.Repos[1].FullName() != "jane_acme/sample" {
+		t.Fatalf("unexpected repos: %+v", cfg.Repos)
+	}
+}
+
 func TestParseNormalizesMergeMethod(t *testing.T) {
 	cfg, err := Parse([]byte(`repos: [{repo: a/b, merge_method: " Rebase ", max_update_type: " Major "}]`))
 	if err != nil {

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sglavoie/deps-handler/pkg/github"
 	"gopkg.in/yaml.v3"
 )
 
@@ -514,8 +515,8 @@ func parseRepoName(s string) (owner, name string, err error) {
 	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
 		return "", "", fmt.Errorf("%q is not owner/name", s)
 	}
-	if !validOwner(owner) {
-		return "", "", fmt.Errorf("%q: owner %q may only hold letters, digits and hyphens, and cannot start with a hyphen", s, owner)
+	if !github.ValidOwner(owner) {
+		return "", "", fmt.Errorf("%q: invalid owner %q: use letters, digits and hyphens starting with a letter or digit, optionally followed by an enterprise suffix such as _acme", s, owner)
 	}
 	if strings.HasSuffix(strings.ToLower(name), ".git") {
 		return "", "", fmt.Errorf("%q: drop the .git suffix; write the repository as owner/name", s)
@@ -524,10 +525,6 @@ func parseRepoName(s string) (owner, name string, err error) {
 		return "", "", fmt.Errorf("%q: name %q may only hold letters, digits, hyphens, underscores and dots", s, name)
 	}
 	return owner, name, nil
-}
-
-func validOwner(s string) bool {
-	return !strings.HasPrefix(s, "-") && !strings.ContainsFunc(s, func(r rune) bool { return !isAlnum(r) && r != '-' })
 }
 
 func validName(s string) bool {

@@ -776,9 +776,11 @@ repos they select, skipped ones included (its `SKIP` column says which).
 Both flags complete the configured names in a shell that loads
 `deps-handler completion` (bash, zsh, fish or PowerShell).
 
-Repos are written `owner/name`, as GitHub allows them: letters, digits and
-hyphens in the owner; letters, digits, `-`, `_` and `.` in the name, with no
-`.git` suffix. `merge_without_checks_after` set where `require_checks` is
+Repos are written `owner/name`. Owners use letters, digits and hyphens.
+Enterprise managed owners can also have an underscore followed by a shortcode
+of 3 to 8 letters or digits, as in `jane_acme/sample`. Repository names allow
+letters, digits, `-`, `_` and `.`, with no `.git` suffix.
+`merge_without_checks_after` set where `require_checks` is
 false (in the same entry, or a repo setting it under defaults that turn
 checks off) is an error, since it would do nothing; a repo that turns
 checks off while the defaults set it simply does not use it, and its
