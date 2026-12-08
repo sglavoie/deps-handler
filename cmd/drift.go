@@ -148,7 +148,11 @@ still compared), 2 when the command line is wrong, and 130 when interrupted.`,
 			case "list":
 				err = driftList(out, found)
 			default:
-				err = driftTable(out, reads, found, opt, len(inputs), len(packages) > 0)
+				var next string
+				if len(found) > 0 && len(packages) == 0 {
+					next = driftPackageCommand(found[0], repos, owners, allRepos, transitive)
+				}
+				err = driftTable(out, reads, found, opt, len(inputs), next)
 			}
 			if err != nil {
 				return err
@@ -415,7 +419,24 @@ func versionSummary(p drift.Package) string {
 	return strings.Join(parts, " · ")
 }
 
-func driftTable(w io.Writer, reads []sbomRead, found []drift.Package, opt drift.Options, repoCount int, breakdown bool) error {
+func driftPackageCommand(p drift.Package, repos, owners []string, includeSkipped, transitive bool) string {
+	args := []string{"drift", "--package", shellQuote(p.Ecosystem + ":" + p.Name)}
+	for _, repo := range repos {
+		args = append(args, "--repo", shellQuote(repo))
+	}
+	for _, owner := range owners {
+		args = append(args, "--owner", shellQuote(owner))
+	}
+	if includeSkipped {
+		args = append(args, "--include-skipped")
+	}
+	if transitive {
+		args = append(args, "--transitive")
+	}
+	return displayCommand(strings.Join(args, " "))
+}
+
+func driftTable(w io.Writer, reads []sbomRead, found []drift.Package, opt drift.Options, repoCount int, next string) error {
 	ok, cached := 0, 0
 	var oldest time.Time
 	for _, r := range reads {
@@ -468,7 +489,7 @@ func driftTable(w io.Writer, reads []sbomRead, found []drift.Package, opt drift.
 			return err
 		}
 	}
-	if breakdown {
+	if len(opt.Packages) > 0 {
 		for _, p := range found {
 			if _, err := fmt.Fprintf(w, "\n%s (%s)\n", report.Plain(p.Name), report.Plain(p.Ecosystem)); err != nil {
 				return err
@@ -513,8 +534,8 @@ func driftTable(w io.Writer, reads []sbomRead, found []drift.Package, opt drift.
 			lines = append(lines, fmt.Sprintf("note: %s is now %s on GitHub; update the config", r.Repo, r.SBOM.Repository))
 		}
 	}
-	if len(found) > 0 && !breakdown {
-		lines = append(lines, "see each repo's version: "+displayCommand("drift --package "+shellQuote(found[0].Ecosystem+":"+found[0].Name)))
+	if next != "" {
+		lines = append(lines, "see each repo's version: "+next)
 	}
 	for i := range lines {
 		lines[i] = report.Plain(lines[i])

@@ -152,6 +152,18 @@ func TestDriftCountsRenamedRepoOnce(t *testing.T) {
 	}
 }
 
+func TestDriftPackageHintKeepsScope(t *testing.T) {
+	f := driftFixture()
+	f.sboms["team/api"] = f.sboms["o/api"]
+	useDependencies(t, f)
+	cfg := writeConfig(t, "repos:\n  - o/web\n  - o/cli\n  - repo: team/api\n    skip: true\n  - other/docs\n")
+	code, out, stderr := run("drift", "-c", cfg, "-r", "web", "-r", "cli", "--owner", "team", "--include-skipped", "--transitive")
+	want := "see each repo's version: " + commandPrefix + " drift --package npm:react --repo web --repo cli --owner team --include-skipped --transitive -c " + shellQuote(cfg) + "\n"
+	if code != 0 || !strings.HasSuffix(out, want) {
+		t.Fatalf("code %d, %s\n%s\nwant final line %q", code, stderr, out, want)
+	}
+}
+
 func TestDriftPackageBreakdown(t *testing.T) {
 	useDependencies(t, driftFixture())
 	cfg := writeConfig(t, "repos:\n  - o/web\n  - o/api\n  - o/cli\n")
