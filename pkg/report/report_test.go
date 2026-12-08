@@ -318,7 +318,7 @@ func TestRepoColorsKeepColumnsAligned(t *testing.T) {
 
 func TestSummaryColors(t *testing.T) {
 	var b bytes.Buffer
-	summary(&b, true, []runner.RepoResult{applied, {Repo: "o/x", Error: "boom"}}, 0, style{color: true})
+	summary(&b, true, []runner.RepoResult{applied, {Repo: "o/x", Error: "boom"}}, 0, style{color: true}, "")
 	want := "\x1b[1m2 repos:\x1b[0m \x1b[32m1 merged\x1b[0m, \x1b[1;31m1 merge failed\x1b[0m, \x1b[33m1 waiting\x1b[0m; \x1b[33m1 needs attention\x1b[0m; \x1b[31m2 repos failed\x1b[0m\n"
 	if b.String() != want {
 		t.Fatalf("got %q\nwant %q", b.String(), want)

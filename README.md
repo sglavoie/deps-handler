@@ -785,11 +785,12 @@ explicitly supplies both versions. Groups and updates missing that metadata
 keep their original titles. The demo supplies optional previous-version
 metadata; real PRs without it retain their titles.
 
-Dry runs keep their closing guidance and add elapsed time. A demo apply run
-through the `dh` symlink ends with a line such as (timing varies):
+Dry runs keep their closing guidance and add elapsed time. The apply summary
+keeps the config and repository filters in its follow-up command. For example,
+a demo run scoped to `acme/search` ends with the following line (timing varies).
 
 ```text
-done in 4s · 4 need you: dh dependabot --open
+done in 0s · 1 needs you: go run -tags demo . dependabot --repo acme/search --open
 ```
 
 The count is findings, including each finding grouped into a shared line.

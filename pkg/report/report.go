@@ -228,12 +228,17 @@ func progress(w io.Writer, res runner.RepoResult, s style) {
 // counts those left out of the report for having no open Dependabot PRs.
 // Supplying elapsed adds the table-only payoff; omit it for legacy list output.
 func Summary(w io.Writer, apply bool, results []runner.RepoResult, hidden int, elapsed ...time.Duration) error {
+	return SummaryWithCommand(w, apply, results, hidden, "deps-handler dependabot --open", elapsed...)
+}
+
+// SummaryWithCommand uses next as the read-only follow-up when an apply run leaves findings.
+func SummaryWithCommand(w io.Writer, apply bool, results []runner.RepoResult, hidden int, next string, elapsed ...time.Duration) error {
 	out := &errorWriter{w: w}
-	summary(out, apply, results, hidden, styleFor(w), elapsed...)
+	summary(out, apply, results, hidden, styleFor(w), next, elapsed...)
 	return out.err
 }
 
-func summary(w io.Writer, apply bool, results []runner.RepoResult, hidden int, s style, elapsed ...time.Duration) {
+func summary(w io.Writer, apply bool, results []runner.RepoResult, hidden int, s style, next string, elapsed ...time.Duration) {
 	counts := map[string]int{}
 	// applicable counts what --apply would do: not what a repository in
 	// report mode would, as it is never changed.
@@ -271,7 +276,7 @@ func summary(w io.Writer, apply bool, results []runner.RepoResult, hidden int, s
 				if findings == 1 {
 					verb = "needs"
 				}
-				line += fmt.Sprintf(" · %d %s you: %s", findings, verb, invocationCommand("deps-handler dependabot --open"))
+				line += fmt.Sprintf(" · %d %s you: %s", findings, verb, invocationCommand(next))
 			}
 			fmt.Fprintln(w, s.paint(dim, line))
 		}()

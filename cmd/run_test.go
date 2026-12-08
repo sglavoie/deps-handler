@@ -107,6 +107,19 @@ func TestRunApply(t *testing.T) {
 	}
 }
 
+func TestRunApplyFollowUpKeepsScope(t *testing.T) {
+	_, cfg := runFixture(t)
+	path := filepath.Join(filepath.Dir(cfg), "team config.yaml")
+	if err := os.Rename(cfg, path); err != nil {
+		t.Fatal(err)
+	}
+	code, out, stderr := run("dependabot", "-c", path, "--repo", "busy", "--owner", "o", "--include-skipped", "--parallel", "1", "--apply")
+	want := commandPrefix + " dependabot -c " + shellQuote(path) + " --repo busy --owner o --include-skipped --open\n"
+	if code != 0 || !strings.HasSuffix(out, want) {
+		t.Fatalf("exit %d: %s\n%s\nwant follow-up %q", code, stderr, out, want)
+	}
+}
+
 type approvingMajorReviewer struct{ calls []int }
 
 func (r *approvingMajorReviewer) Review(_ context.Context, req review.Request) (policy.Verdict, error) {
@@ -313,6 +326,10 @@ func TestDependabotTableTimingAndAliasStayOutOfScriptingFormats(t *testing.T) {
 	old := os.Args
 	os.Args = []string{"/bin/dh"}
 	t.Cleanup(func() { os.Args = old })
+	prefix := commandPrefix
+	if prefix == "deps-handler" {
+		prefix = "dh"
+	}
 	for _, format := range []string{"--table", "--list", "--json", "--markdown"} {
 		for _, apply := range []bool{false, true} {
 			_, cfg := runFixture(t)
@@ -327,7 +344,7 @@ func TestDependabotTableTimingAndAliasStayOutOfScriptingFormats(t *testing.T) {
 			if format == "--table" {
 				want := "elapsed "
 				if apply {
-					want = "needs you: dh dependabot --open"
+					want = "needs you: " + prefix + " dependabot -c " + shellQuote(cfg) + " --open"
 				}
 				if !strings.Contains(out, want) {
 					t.Fatalf("missing %q: %s", want, out)

@@ -221,16 +221,13 @@ no repository of; and 130 when interrupted.`,
 			if open {
 				shown = slices.DeleteFunc(slices.Clone(results), func(r runner.RepoResult) bool { return !report.HasPRs(r) })
 			}
+			next := withRepoSelection(command("dependabot"), repos, owners, allRepos)
 			switch {
 			case format == "json":
 				if err := report.JSON(out, apply, shown); err != nil {
 					return err
 				}
 			case compact:
-				next := command("dependabot")
-				for _, o := range owners {
-					next += " --owner " + shellQuote(o)
-				}
 				if err := report.Overview(out, shown, len(results)-len(shown), next); err != nil {
 					return err
 				}
@@ -239,7 +236,7 @@ no repository of; and 130 when interrupted.`,
 				if format != "list" {
 					elapsed = []time.Duration{time.Since(started)}
 				}
-				if err := report.Summary(out, apply, shown, len(results)-len(shown), elapsed...); err != nil {
+				if err := report.SummaryWithCommand(out, apply, shown, len(results)-len(shown), next+" --open", elapsed...); err != nil {
 					return err
 				}
 			}
@@ -292,6 +289,20 @@ repository of.`
 	c.Flags().IntVar(&reviewPar, "review-parallel", runner.DefaultReviewParallel, "most agent reviews run at once")
 	completeSelection(c)
 	return c
+}
+
+func withRepoSelection(command string, repos, owners []string, includeSkipped bool) string {
+	args := []string{command}
+	for _, repo := range repos {
+		args = append(args, "--repo", shellQuote(repo))
+	}
+	for _, owner := range owners {
+		args = append(args, "--owner", shellQuote(owner))
+	}
+	if includeSkipped {
+		args = append(args, "--include-skipped")
+	}
+	return strings.Join(args, " ")
 }
 
 // checkSelection trims the names given to --repo and --owner in place and

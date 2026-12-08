@@ -420,20 +420,11 @@ func versionSummary(p drift.Package) string {
 }
 
 func driftPackageCommand(p drift.Package, repos, owners []string, includeSkipped, transitive bool) string {
-	args := []string{"drift", "--package", shellQuote(p.Ecosystem + ":" + p.Name)}
-	for _, repo := range repos {
-		args = append(args, "--repo", shellQuote(repo))
-	}
-	for _, owner := range owners {
-		args = append(args, "--owner", shellQuote(owner))
-	}
-	if includeSkipped {
-		args = append(args, "--include-skipped")
-	}
+	sub := withRepoSelection("drift --package "+shellQuote(p.Ecosystem+":"+p.Name), repos, owners, includeSkipped)
 	if transitive {
-		args = append(args, "--transitive")
+		sub += " --transitive"
 	}
-	return displayCommand(strings.Join(args, " "))
+	return displayCommand(sub)
 }
 
 func driftTable(w io.Writer, reads []sbomRead, found []drift.Package, opt drift.Options, repoCount int, next string) error {
