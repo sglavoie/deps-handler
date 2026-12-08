@@ -166,6 +166,7 @@ func Analyze(repos []Repo, opt Options) []Package {
 	var order []string
 	for _, r := range repos {
 		for _, p := range r.Packages {
+			p.Ecosystem = Ecosystem(p.Ecosystem)
 			if !opt.Transitive && (!p.Direct || platformBinary(p)) || !match(p) {
 				continue
 			}
@@ -200,8 +201,7 @@ func Analyze(repos []Repo, opt Options) []Package {
 		for _, v := range e.versions {
 			p.Versions = append(p.Versions, *v)
 		}
-		ecosystem := Ecosystem(p.Ecosystem)
-		p.Level, p.Newest = classify(ecosystem, p.Versions)
+		p.Level, p.Newest = classify(p.Ecosystem, p.Versions)
 		if p.Level == Aligned && !opt.All {
 			continue
 		}
@@ -209,7 +209,7 @@ func Analyze(repos []Repo, opt Options) []Package {
 		if p.Newest != "" && p.Level != Aligned {
 			older := map[string]bool{}
 			for _, v := range p.Versions[1:] {
-				if _, ok := parseVersion(ecosystem, v.Version); ok {
+				if _, ok := parseVersion(p.Ecosystem, v.Version); ok {
 					for _, r := range v.Repos {
 						older[r] = true
 					}

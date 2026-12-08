@@ -69,6 +69,27 @@ func TestAnalyzeCountsRepoWithOldAndNewVersionsAsBehind(t *testing.T) {
 	}
 }
 
+func TestAnalyzeGroupsEcosystemAliases(t *testing.T) {
+	repos := []Repo{
+		{"acme/web", []github.SBOMPackage{pkg("pip", "requests", "2.31.0")}},
+		{"acme/api", []github.SBOMPackage{pkg("pypi", "requests", "2.32.0")}},
+	}
+	for _, opt := range []Options{
+		{MinRepos: 2},
+		{MinRepos: 2, Ecosystems: []string{"python"}, Packages: []string{"pypi:requests"}},
+	} {
+		got := Analyze(repos, opt)
+		if len(got) != 1 {
+			t.Errorf("options %+v: want one requests package, got %+v", opt, got)
+			continue
+		}
+		p := got[0]
+		if p.Ecosystem != "pypi" || p.Repos != 2 || p.Level != Minor || p.Newest != "2.32.0" || !reflect.DeepEqual(p.Behind, []string{"acme/web"}) {
+			t.Errorf("options %+v: unexpected drift report %+v", opt, p)
+		}
+	}
+}
+
 func TestAnalyzePostReleaseOrder(t *testing.T) {
 	for _, tc := range []struct{ ecosystem, older, newer string }{
 		{"pypi", "2.9.0", "2.9.0.post0"},
