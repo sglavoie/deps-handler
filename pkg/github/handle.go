@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -31,13 +32,15 @@ func DependabotAuthor(login string) bool {
 	return strings.EqualFold(login, "dependabot") || strings.EqualFold(login, "dependabot[bot]") || strings.EqualFold(login, "app/dependabot")
 }
 
-// ParseRepository validates an explicit selector without consulting config.
+var repositoryReference = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9_.-]+)$`)
+
+// ParseRepository accepts an explicit owner/repo selector.
 func ParseRepository(value string) (owner, name string, err error) {
-	t, err := ParsePRTarget(value + "#1")
-	if err != nil {
+	m := repositoryReference.FindStringSubmatch(value)
+	if m == nil || m[2] == "." || m[2] == ".." || strings.HasSuffix(m[2], ".git") {
 		return "", "", fmt.Errorf("invalid repository %q; use owner/repo", value)
 	}
-	return t.Owner, t.Repo, nil
+	return m[1], m[2], nil
 }
 
 const openPRsQuery = `query($owner: String!, $name: String!, $after: String) {

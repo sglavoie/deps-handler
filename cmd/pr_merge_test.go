@@ -147,6 +147,7 @@ func TestPRMergeInvalidInputBeforeGitHub(t *testing.T) {
 	for _, args := range [][]string{
 		{"--owner", ""}, {"--repo", ""}, {"--owner", "o", "--owner", "p"},
 		{"--owner", "o", "--repo", "p/a"}, {"--repo", "bad/repo/name"}, {"--owner", "bad,owner"},
+		{"--repo", "https://github.com/o/r/pull/7", "--apply"},
 		{"o/r#7", "--repo", "o/r"}, {"7"}, {"7", "--repo", "r"}, {"7", "--repo", "o/r", "--repo", "o/s"},
 		{"o/r#7", "O/R#7"}, {"o/r#7", "--merge-method", "bad"}, {"--merge-method", ""},
 		{"o/r#7", "--json", "--list"}, {"--repo", "o/r", "--repo", " "},

@@ -20,7 +20,7 @@ type PRTarget struct {
 
 func (t PRTarget) String() string { return fmt.Sprintf("%s/%s#%d", t.Owner, t.Repo, t.Number) }
 
-var prReference = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9_.-]+)#([1-9][0-9]*)$`)
+var prNumber = regexp.MustCompile(`^[1-9][0-9]*$`)
 
 // ParsePRTarget accepts owner/repo#123 or a github.com pull request URL.
 func ParsePRTarget(value string) (PRTarget, error) {
@@ -36,15 +36,16 @@ func ParsePRTarget(value string) (PRTarget, error) {
 		}
 		value = parts[1] + "/" + parts[2] + "#" + parts[4]
 	}
-	m := prReference.FindStringSubmatch(value)
-	if m == nil || m[2] == "." || m[2] == ".." || strings.HasSuffix(m[2], ".git") {
+	repository, number, _ := strings.Cut(value, "#")
+	owner, repo, err := ParseRepository(repository)
+	if err != nil || !prNumber.MatchString(number) {
 		return PRTarget{}, fmt.Errorf("invalid PR %q; use owner/repo#123 or https://github.com/owner/repo/pull/123", original)
 	}
-	n, err := strconv.Atoi(m[3])
+	n, err := strconv.Atoi(number)
 	if err != nil {
 		return PRTarget{}, fmt.Errorf("invalid PR number: %w", err)
 	}
-	return PRTarget{Owner: m[1], Repo: m[2], Number: n}, nil
+	return PRTarget{Owner: owner, Repo: repo, Number: n}, nil
 }
 
 // PRCheck includes diagnostic evidence in addition to the check's outcome.

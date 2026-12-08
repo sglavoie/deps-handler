@@ -129,7 +129,7 @@ func TestHandleStateNeverTreatsIncompleteDiscussionsAsComplete(t *testing.T) {
 }
 
 func TestParseHandleRepository(t *testing.T) {
-	for _, value := range []string{"", "repo", "o/r#7", "o/..", "o/r.git", "o/r extra", "https://github.com/o/r", "o/r/x"} {
+	for _, value := range []string{"", "repo", "o/r#7", "o/..", "o/r.git", "o/r extra", "https://github.com/o/r", "https://github.com/o/r/pull/7", "o/r/x"} {
 		if _, _, err := ParseRepository(value); err == nil {
 			t.Fatalf("accepted %q", value)
 		}
