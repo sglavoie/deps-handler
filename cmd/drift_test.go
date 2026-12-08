@@ -129,6 +129,29 @@ func TestDriftTableJSONAndCache(t *testing.T) {
 	}
 }
 
+func TestDriftCountsRenamedRepoOnce(t *testing.T) {
+	f := driftFixture()
+	f.sboms["O/CLI-tool"] = &github.SBOM{Packages: []github.SBOMPackage{direct("golang", "golang.org/x/net", "v0.31.0")}}
+	useDependencies(t, f)
+	cfg := writeConfig(t, "repos:\n  - o/cli\n  - O/CLI-tool\n")
+	// The old name already has an earlier snapshot in the cache.
+	if code, _, stderr := run("drift", "-c", cfg, "--repo", "o/cli"); code != 0 {
+		t.Fatal(code, stderr)
+	}
+
+	code, out, stderr := run("drift", "-c", cfg, "--package", "go:golang.org/x/net", "--min-repos", "2", "--json")
+	var doc struct{ Packages []json.RawMessage }
+	if code != 0 || json.Unmarshal([]byte(out), &doc) != nil || len(doc.Packages) != 0 {
+		t.Errorf("one repository should fall below --min-repos 2: code %d, %s\n%s", code, stderr, out)
+	}
+
+	code, out, stderr = run("drift", "-c", cfg, "--package", "go:golang.org/x/net")
+	if code != 0 || !strings.Contains(out, "v0.31.0") || strings.Contains(out, "v0.30.0") ||
+		!strings.Contains(out, "across 1 repo") || !strings.Contains(out, "note: o/cli is now o/cli-tool") {
+		t.Errorf("expected one repo at its latest version and a rename note: code %d, %s\n%s", code, stderr, out)
+	}
+}
+
 func TestDriftPackageBreakdown(t *testing.T) {
 	useDependencies(t, driftFixture())
 	cfg := writeConfig(t, "repos:\n  - o/web\n  - o/api\n  - o/cli\n")
@@ -136,7 +159,7 @@ func TestDriftPackageBreakdown(t *testing.T) {
 	if code != 0 {
 		t.Fatal(code, out)
 	}
-	for _, want := range []string{"lodash (npm)\n  4.17.21  o/web, o/api", "golang.org/x/net (golang)\n  v0.31.0  o/api\n  v0.30.0  o/cli", "1 of the 2 packages shown drifts across 3 repos"} {
+	for _, want := range []string{"lodash (npm)\n  4.17.21  o/web, o/api", "golang.org/x/net (golang)\n  v0.31.0  o/api\n  v0.30.0  o/cli-tool\n", "1 of the 2 packages shown drifts across 3 repos"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}

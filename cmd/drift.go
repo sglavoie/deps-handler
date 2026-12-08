@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -138,12 +139,7 @@ still compared), 2 when the command line is wrong, and 130 when interrupted.`,
 					opt.MinRepos = 1
 				}
 			}
-			var inputs []drift.Repo
-			for _, r := range reads {
-				if r.Err == nil {
-					inputs = append(inputs, drift.Repo{Repo: r.Repo, Packages: r.SBOM.Packages})
-				}
-			}
+			inputs := driftRepos(reads)
 			found := drift.Analyze(inputs, opt)
 			out := cmd.OutOrStdout()
 			switch format {
@@ -152,7 +148,7 @@ still compared), 2 when the command line is wrong, and 130 when interrupted.`,
 			case "list":
 				err = driftList(out, found)
 			default:
-				err = driftTable(out, reads, found, opt, len(packages) > 0)
+				err = driftTable(out, reads, found, opt, len(inputs), len(packages) > 0)
 			}
 			if err != nil {
 				return err
@@ -187,6 +183,30 @@ type sbomRead struct {
 	FetchedAt time.Time
 	Cached    bool
 	Err       error
+}
+
+// driftRepos selects one snapshot per repository in config order. Cached
+// reports under an old and a current name can have different fetch times.
+func driftRepos(reads []sbomRead) []drift.Repo {
+	var repos []drift.Repo
+	latest := make(map[string]sbomRead)
+	for _, r := range reads {
+		if r.Err != nil {
+			continue
+		}
+		name := cmp.Or(r.SBOM.Repository, r.Repo)
+		key := strings.ToLower(name)
+		if previous, ok := latest[key]; !ok {
+			repos = append(repos, drift.Repo{Repo: name})
+		} else if !r.FetchedAt.After(previous.FetchedAt) {
+			continue
+		}
+		latest[key] = r
+	}
+	for i, repo := range repos {
+		repos[i].Packages = latest[strings.ToLower(repo.Repo)].SBOM.Packages
+	}
+	return repos
 }
 
 // readSBOMs reads each repository's SBOM, from the cache when it is fresh,
@@ -395,7 +415,7 @@ func versionSummary(p drift.Package) string {
 	return strings.Join(parts, " · ")
 }
 
-func driftTable(w io.Writer, reads []sbomRead, found []drift.Package, opt drift.Options, breakdown bool) error {
+func driftTable(w io.Writer, reads []sbomRead, found []drift.Package, opt drift.Options, repoCount int, breakdown bool) error {
 	ok, cached := 0, 0
 	var oldest time.Time
 	for _, r := range reads {
@@ -410,8 +430,12 @@ func driftTable(w io.Writer, reads []sbomRead, found []drift.Package, opt drift.
 			}
 		}
 	}
+	repoTotal := fmt.Sprintf("%d %s", repoCount, plural(repoCount, "repo", "repos"))
 	if len(found) == 0 {
-		msg := fmt.Sprintf("no drift: the packages %d repos share are at the same versions", ok)
+		msg := fmt.Sprintf("no drift: the packages %s share are at the same versions", repoTotal)
+		if repoCount == 1 {
+			msg = "no drift across repositories: only 1 repo was read"
+		}
 		if len(opt.Packages) > 0 || len(opt.Ecosystems) > 0 {
 			msg = "no matching packages in the repos read"
 		}
@@ -467,9 +491,9 @@ func driftTable(w io.Writer, reads []sbomRead, found []drift.Package, opt drift.
 			}
 		}
 		if drifting == len(found) {
-			lines = append(lines, fmt.Sprintf("%d %s across %d repos", drifting, plural(drifting, "package drifts", "packages drift"), ok))
+			lines = append(lines, fmt.Sprintf("%d %s across %s", drifting, plural(drifting, "package drifts", "packages drift"), repoTotal))
 		} else {
-			lines = append(lines, fmt.Sprintf("%d of the %d packages shown %s across %d repos", drifting, len(found), plural(drifting, "drifts", "drift"), ok))
+			lines = append(lines, fmt.Sprintf("%d of the %d packages shown %s across %s", drifting, len(found), plural(drifting, "drifts", "drift"), repoTotal))
 		}
 	}
 	source := fmt.Sprintf("dependency graphs: %d read from GitHub", ok-cached)
