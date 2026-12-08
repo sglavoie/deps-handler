@@ -90,8 +90,16 @@ func TestAnalyzeGroupsEcosystemAliases(t *testing.T) {
 	}
 }
 
-func TestAnalyzePostReleaseOrder(t *testing.T) {
+func TestAnalyzePreAndPostReleaseOrder(t *testing.T) {
 	for _, tc := range []struct{ ecosystem, older, newer string }{
+		{"pypi", "2.0rc2", "2.0rc10"},
+		{"pypi", "2.0a2", "2.0alpha10"},
+		{"pypi", "2.0beta2", "2.0b10"},
+		{"pypi", "2.0preview2.post1", "2.0RC_10"},
+		{"pypi", "2.0rc1.post5", "2.0rc-2"},
+		{"pypi", "2.0rc2.dev1", "2.0rc10"},
+		{"pypi", "2.0rc", "2.0rc0.post1"},
+		{"npm", "2.0.0-rc10", "2.0.0-rc2"},
 		{"pypi", "2.9.0", "2.9.0.post0"},
 		{"pypi", "2.9.0.post2", "2.9.0.post10"},
 		{"pypi", "2.9.0-2", "2.9.0rev10"},

@@ -318,9 +318,13 @@ var versionPattern = regexp.MustCompile(`^(\d+(?:\.\d+)*)(?:\.[*xX])*(?:[-.]?([A
 
 var commit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
+// Separate the Python prerelease stage and serial so the dotted version
+// comparator orders rc.10 after rc.2. Keep any post/dev/local suffix.
+var pythonPreRelease = regexp.MustCompile(`(?i)^(\d+(?:\.\d+)*)[-_.]?(alpha|beta|preview|pre|rc|[abc])(?:[-_.]?(\d+))?((?:[-_.+]|post|dev|rev|r).*)?$`)
+
 // Python allows a post-release after a final or pre-release, written
 // .postN, -N, or with the legacy rev and r spellings.
-var pythonPostRelease = regexp.MustCompile(`(?i)^(\d+(?:\.\d+)*(?:[-_.]?(?:alpha|beta|preview|pre|rc|[abc])[-_.]?\d*)?)(?:-(\d+)|[-_.]?(?:post|rev|r)[-_.]?(\d*))(?:\+[a-z0-9]+(?:[-_.][a-z0-9]+)*)?$`)
+var pythonPostRelease = regexp.MustCompile(`(?i)^(\d+(?:\.\d+)*(?:(?:[ab]|rc)\.\d+)?)(?:-(\d+)|[-_.]?(?:post|rev|r)[-_.]?(\d*))(?:\+[a-z0-9]+(?:[-_.][a-z0-9]+)*)?$`)
 
 func parseVersion(ecosystem, s string) (version, bool) {
 	if commit.MatchString(s) {
@@ -330,6 +334,22 @@ func parseVersion(ecosystem, s string) (version, bool) {
 	t := strings.TrimLeft(strings.TrimSpace(s), "^~= v")
 	v := version{post: -1}
 	if ecosystem == "pypi" {
+		if pre := pythonPreRelease.FindStringSubmatch(t); pre != nil {
+			stage := strings.ToLower(pre[2])
+			switch stage {
+			case "alpha":
+				stage = "a"
+			case "beta":
+				stage = "b"
+			case "preview", "pre", "c":
+				stage = "rc"
+			}
+			serial, err := strconv.Atoi(cmp.Or(pre[3], "0"))
+			if err != nil {
+				return version{}, false
+			}
+			t = pre[1] + stage + "." + strconv.Itoa(serial) + pre[4]
+		}
 		if post := pythonPostRelease.FindStringSubmatch(t); post != nil {
 			n, err := strconv.Atoi(cmp.Or(post[2], post[3], "0"))
 			if err != nil {
