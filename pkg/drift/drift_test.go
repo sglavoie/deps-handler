@@ -69,6 +69,27 @@ func TestAnalyzeCountsRepoWithOldAndNewVersionsAsBehind(t *testing.T) {
 	}
 }
 
+func TestAnalyzePostReleaseOrder(t *testing.T) {
+	for _, tc := range []struct{ ecosystem, older, newer string }{
+		{"pypi", "2.9.0", "2.9.0.post0"},
+		{"pypi", "2.9.0.post2", "2.9.0.post10"},
+		{"pypi", "2.9.0-2", "2.9.0rev10"},
+		{"pypi", "2.9.0.post10", "2.9.1"},
+		{"pypi", "2.9.0rc1", "2.9.0rc1.post0"},
+		{"pypi", "2.9.0rc1.post0", "2.9.0"},
+		{"npm", "2.9.0-post0", "2.9.0"},
+	} {
+		repos := []Repo{
+			{"o/older", []github.SBOMPackage{pkg(tc.ecosystem, "example", tc.older)}},
+			{"o/newer", []github.SBOMPackage{pkg(tc.ecosystem, "example", tc.newer)}},
+		}
+		p := find(t, Analyze(repos, Options{MinRepos: 2}), "example")
+		if p.Level != Patch || p.Newest != tc.newer || !reflect.DeepEqual(p.Behind, []string{"o/older"}) {
+			t.Errorf("%s %s vs %s: drift %s, newest %s, behind %v", tc.ecosystem, tc.older, tc.newer, p.Level, p.Newest, p.Behind)
+		}
+	}
+}
+
 func TestAnalyzeOrdersVersionsAroundCommits(t *testing.T) {
 	sha1 := "3d3c42e5aac5ba805825da76410c181273ba90b1"
 	sha2 := "34e114876b0b11c390a56381ad16ebd13914f8d5"
@@ -144,18 +165,20 @@ func TestAnalyzeFilters(t *testing.T) {
 func TestVersionOrder(t *testing.T) {
 	ordered := []string{"0.0.0-20230129092748-24d4a6f8daec", "1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0", "v1.0.1", "^1.2", "1.10.0", "21.10b0", "21.10", "23.10.1"}
 	for i := 1; i < len(ordered); i++ {
-		a, oka := parseVersion(ordered[i-1])
-		b, okb := parseVersion(ordered[i])
+		a, oka := parseVersion("", ordered[i-1])
+		b, okb := parseVersion("", ordered[i])
 		if !oka || !okb || a.compare(b) >= 0 {
 			t.Errorf("%s should sort below %s (parsed %v %v)", ordered[i-1], ordered[i], oka, okb)
 		}
 	}
 	for _, bad := range []string{"3d3c42e5aac5ba805825da76410c181273ba90b1", "main", "", "latest", ">= 1.0, < 2.0"} {
-		if _, ok := parseVersion(bad); ok {
+		if _, ok := parseVersion("", bad); ok {
 			t.Errorf("%q parsed as a version", bad)
 		}
 	}
-	if a, _ := parseVersion("1.2"); a.compare(version{nums: []int{1, 2, 0}}) != 0 {
+	short, _ := parseVersion("", "1.2")
+	full, _ := parseVersion("", "1.2.0")
+	if short.compare(full) != 0 {
 		t.Error("missing parts should count as zero")
 	}
 }

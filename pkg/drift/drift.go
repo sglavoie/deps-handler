@@ -200,7 +200,8 @@ func Analyze(repos []Repo, opt Options) []Package {
 		for _, v := range e.versions {
 			p.Versions = append(p.Versions, *v)
 		}
-		p.Level, p.Newest = classify(p.Versions)
+		ecosystem := Ecosystem(p.Ecosystem)
+		p.Level, p.Newest = classify(ecosystem, p.Versions)
 		if p.Level == Aligned && !opt.All {
 			continue
 		}
@@ -208,7 +209,7 @@ func Analyze(repos []Repo, opt Options) []Package {
 		if p.Newest != "" && p.Level != Aligned {
 			older := map[string]bool{}
 			for _, v := range p.Versions[1:] {
-				if _, ok := parseVersion(v.Version); ok {
+				if _, ok := parseVersion(ecosystem, v.Version); ok {
 					for _, r := range v.Repos {
 						older[r] = true
 					}
@@ -238,11 +239,11 @@ func Analyze(repos []Repo, opt Options) []Package {
 // newest first, then the others most used first, and says how far apart
 // the ordered ones are. With fewer than two versions that can be ordered,
 // several versions are Unordered and have no newest.
-func classify(versions []Version) (Level, string) {
+func classify(ecosystem string, versions []Version) (Level, string) {
 	parsed := make(map[string]version, len(versions))
 	orderable := 0
 	for _, v := range versions {
-		if p, ok := parseVersion(v.Version); ok {
+		if p, ok := parseVersion(ecosystem, v.Version); ok {
 			parsed[v.Version] = p
 			orderable++
 		}
@@ -299,10 +300,11 @@ func platformBinary(p github.SBOMPackage) bool {
 	return loc != nil && platformArch.MatchString(name[loc[1]-1:])
 }
 
-// version is a dotted version number with an optional pre-release.
+// version is a dotted version number with optional pre- and post-releases.
 type version struct {
 	nums []int
 	pre  string
+	post int // -1 when absent; .post0 follows the base release.
 }
 
 // versionPattern accepts 1, 1.2, 1.2.3.4, trailing wildcards (4.*.*, as
@@ -313,16 +315,29 @@ var versionPattern = regexp.MustCompile(`^(\d+(?:\.\d+)*)(?:\.[*xX])*(?:[-.]?([A
 
 var commit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-func parseVersion(s string) (version, bool) {
+// Python allows a post-release after a final or pre-release, written
+// .postN, -N, or with the legacy rev and r spellings.
+var pythonPostRelease = regexp.MustCompile(`(?i)^(\d+(?:\.\d+)*(?:[-_.]?(?:alpha|beta|preview|pre|rc|[abc])[-_.]?\d*)?)(?:-(\d+)|[-_.]?(?:post|rev|r)[-_.]?(\d*))(?:\+[a-z0-9]+(?:[-_.][a-z0-9]+)*)?$`)
+
+func parseVersion(ecosystem, s string) (version, bool) {
 	if commit.MatchString(s) {
 		return version{}, false
 	}
 	t := strings.TrimLeft(strings.TrimSpace(s), "^~=<> v")
+	v := version{post: -1}
+	if ecosystem == "pypi" {
+		if post := pythonPostRelease.FindStringSubmatch(t); post != nil {
+			n, err := strconv.Atoi(cmp.Or(post[2], post[3], "0"))
+			if err != nil {
+				return version{}, false
+			}
+			t, v.post = post[1], n
+		}
+	}
 	m := versionPattern.FindStringSubmatch(t)
 	if m == nil {
 		return version{}, false
 	}
-	var v version
 	for _, part := range strings.Split(m[1], ".") {
 		n, err := strconv.Atoi(part)
 		if err != nil {
@@ -341,8 +356,8 @@ func (v version) part(i int) int {
 	return 0
 }
 
-// compare orders versions as semver does: numbers first, then a release
-// above any of its pre-releases.
+// compare orders the release numbers first, then the pre-release, then
+// any Python post-release of that same version.
 func (v version) compare(o version) int {
 	for i := range max(len(v.nums), len(o.nums)) {
 		if c := cmp.Compare(v.part(i), o.part(i)); c != 0 {
@@ -351,7 +366,7 @@ func (v version) compare(o version) int {
 	}
 	switch {
 	case v.pre == o.pre:
-		return 0
+		return cmp.Compare(v.post, o.post)
 	case v.pre == "":
 		return 1
 	case o.pre == "":

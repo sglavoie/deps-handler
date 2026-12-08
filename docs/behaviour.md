@@ -489,7 +489,9 @@ packages whose names hold an operating system followed by an architecture
 names are normalized as PEP 503 does. Versions are ordered as semver
 orders them, after any range operator or `v` prefix, with trailing
 wildcards (`4.*.*`, as GitHub records an action pinned to `v4`) and Python
-pre-releases (`21.10b0`) understood. The drift level compares the newest and
+pre-releases (`21.10b0`) understood. For PyPI packages, `2.9.0.post0`
+follows `2.9.0`, and post-release numbers sort numerically.
+The drift level compares the newest and
 oldest orderable versions: a different first number is `major`, a
 different second `minor`, anything else `patch`. Versions that cannot be
 ordered, such as commits, sort after the others; with fewer than two
