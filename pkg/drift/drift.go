@@ -263,6 +263,9 @@ func classify(ecosystem string, versions []Version) (Level, string) {
 		return cmp.Or(cmp.Compare(len(b.Repos), len(a.Repos)), strings.Compare(a.Version, b.Version))
 	})
 	if len(versions) == 1 {
+		if orderable == 0 {
+			return Aligned, ""
+		}
 		return Aligned, versions[0].Version
 	}
 	if orderable < 2 {
@@ -310,7 +313,7 @@ type version struct {
 // versionPattern accepts 1, 1.2, 1.2.3.4, trailing wildcards (4.*.*, as
 // GitHub records an action pinned to v4), and pre-release and build
 // suffixes, as semver (1.0.0-rc.1) and Python (21.10b0) write them, after
-// any range operator or v prefix.
+// a supported prefix.
 var versionPattern = regexp.MustCompile(`^(\d+(?:\.\d+)*)(?:\.[*xX])*(?:[-.]?([A-Za-z][0-9A-Za-z.-]*|-[0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]*)?$`)
 
 var commit = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -323,7 +326,8 @@ func parseVersion(ecosystem, s string) (version, bool) {
 	if commit.MatchString(s) {
 		return version{}, false
 	}
-	t := strings.TrimLeft(strings.TrimSpace(s), "^~=<> v")
+	// Keep inequality bounds out of the ordering: the bound is not the version in use.
+	t := strings.TrimLeft(strings.TrimSpace(s), "^~= v")
 	v := version{post: -1}
 	if ecosystem == "pypi" {
 		if post := pythonPostRelease.FindStringSubmatch(t); post != nil {

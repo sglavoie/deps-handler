@@ -111,6 +111,31 @@ func TestAnalyzePostReleaseOrder(t *testing.T) {
 	}
 }
 
+func TestAnalyzeInequalityRanges(t *testing.T) {
+	for _, tc := range []struct {
+		versions []string
+		level    Level
+		newest   string
+		behind   []string
+	}{
+		{[]string{"<18.0.0", ">=18.0.0"}, Unordered, "", []string{}},
+		{[]string{"<=18.0.0", ">17.0.0"}, Unordered, "", []string{}},
+		{[]string{">=18.0.0", ">=18.0.0"}, Aligned, "", []string{}},
+		{[]string{"17.0.2", "18.0.0", "<20.0.0"}, Major, "18.0.0", []string{"acme/legacy"}},
+	} {
+		names := []string{"acme/legacy", "acme/current", "acme/manifest"}
+		var repos []Repo
+		for i, v := range tc.versions {
+			repos = append(repos, Repo{names[i], []github.SBOMPackage{pkg("npm", "react", v)}})
+		}
+		p := find(t, Analyze(repos, Options{All: true, MinRepos: 2}), "react")
+		if p.Level != tc.level || p.Newest != tc.newest || !reflect.DeepEqual(p.Behind, tc.behind) {
+			t.Errorf("%v: got drift %s, newest %q, behind %v; want %s, %q, %v",
+				tc.versions, p.Level, p.Newest, p.Behind, tc.level, tc.newest, tc.behind)
+		}
+	}
+}
+
 func TestAnalyzeOrdersVersionsAroundCommits(t *testing.T) {
 	sha1 := "3d3c42e5aac5ba805825da76410c181273ba90b1"
 	sha2 := "34e114876b0b11c390a56381ad16ebd13914f8d5"
