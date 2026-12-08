@@ -30,6 +30,15 @@ func TestListRepositoriesPagesAndOwner(t *testing.T) {
 	}
 }
 
+func TestListRepositoriesIncludesManagedUserOwner(t *testing.T) {
+	c, _ := handleAPIClient(t, listRepoPage("viewer",
+		`{"nameWithOwner":"acme/ordinary"},{"nameWithOwner":"jane_acme/sample"}`, false, ""))
+	got, err := c.ListRepositories(context.Background(), "")
+	if err != nil || fmt.Sprint(got) != "[acme/ordinary jane_acme/sample]" {
+		t.Fatalf("ListRepositories() = %v, %v", got, err)
+	}
+}
+
 func TestListRepositoriesRejectsIncompletePages(t *testing.T) {
 	for _, pages := range [][]string{
 		{`{"data":{"viewer":null}}`},

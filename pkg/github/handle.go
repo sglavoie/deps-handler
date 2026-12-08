@@ -32,7 +32,8 @@ func DependabotAuthor(login string) bool {
 	return strings.EqualFold(login, "dependabot") || strings.EqualFold(login, "dependabot[bot]") || strings.EqualFold(login, "app/dependabot")
 }
 
-var repositoryReference = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9_.-]+)$`)
+// GitHub appends "_<shortcode>" to enterprise managed usernames.
+var repositoryReference = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9-]*(?:_[A-Za-z0-9]{3,8})?)/([A-Za-z0-9_.-]+)$`)
 
 // ParseRepository accepts an explicit owner/repo selector.
 func ParseRepository(value string) (owner, name string, err error) {
