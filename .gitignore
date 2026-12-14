@@ -12,3 +12,6 @@ coverage.out
 tunnel.json
 /server
 /admin
+
+# The global gitignore ignores "coverage"; this package must be tracked.
+!/pkg/coverage/
