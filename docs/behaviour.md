@@ -689,6 +689,71 @@ errors and 130 when interrupted. Drift alone never fails the command.
 each package with `ecosystem`, `name`, `drift`, `newest`, `versions`
 (`version` and `repos`), `repos` and `behind`.
 
+**Explain.** `--explain` gives each repository using a package a reason.
+The reference is the newest orderable version any selected repository
+uses; a repository using only it reads `Newest among selected repos`. For a
+repository behind, the jump is from its oldest orderable version to the
+newest. The reasons, first match wins:
+
+1. An open Dependabot PR that updates the package: its branch names the
+   package's ecosystem (or no ecosystem) and the dependency metadata of a
+   commit names the package, so a grouped update counts. With several, the
+   one to the highest version is shown, and the others counted. The reason
+   gives the PR's number, target, age, and the state of its latest checks
+   (as `dependabot` reads them, superseded runs dropped): failing with the
+   names of the failing checks and how long since the earliest of them
+   failed on the head commit, pending, passing, or none, and conflicts.
+2. The Dependabot config of the default branch, read as `coverage` reads
+   it. No config is `no-config`. For npm, Go, Docker and Actions, the
+   projects of that ecosystem are the candidates; with more than one, the
+   `package.json` (with its workspace members') or `go.mod` that declares
+   the package names its project. A project with no rule is `no-rule`, one
+   set to `open-pull-requests-limit: 0` is `disabled`. A covering rule's
+   `ignore` entries whose `dependency-name` (with `*` wildcards) matches
+   rule the update out when they have no `versions` or `update-types`,
+   when their `update-types` hold the jump's size, or when a `versions`
+   range holds the newest version (`ignored`). A range is comparators
+   (`>=`, `<`, `=` ...) joined by commas or spaces, alternatives split by
+   `||`, or a version with wildcards (`19.x`, `19.*`, `19`) matching its
+   prefix; other syntax, such as `^`, `~>` or Maven's brackets, leaves the
+   reason `unknown` and says the rule may apply. An `allow` list naming
+   only other dependencies is `not-allowed`. When no manifest names the
+   package and the candidates disagree, the reason is `unknown` and lists
+   them; when they agree, their reason stands. Packages several projects
+   declare with different reasons are `mixed`. For other ecosystems, whose
+   projects `coverage` does not locate, only a config without any rule for
+   them settles it (`no-rule`).
+3. Otherwise `unknown`, saying what is known: covered by which rule, no
+   matching PR among those read (and how many open PRs GitHub left
+   unread), the PRs or the config could not be read, or the versions
+   cannot be ordered.
+
+Each repository behind on any package is read once per run, four at a
+time, whatever the number of packages: its open Dependabot PRs (the query
+`dependabot` uses), then, only when some package has no PR, its tree,
+config, workspace definitions and the manifests needed. Nothing of it is
+cached. A read that fails is listed (`! repo: open Dependabot PRs not
+read: ...` or `Dependabot config not read`), the other repositories are
+still explained, and the command exits 1; `--list` writes those lines to
+stderr. With `--package`, the table holds every repository using the
+package; without it, one table holds the repositories behind across all
+packages shown. `--list` prints `ECOSYSTEM PACKAGE REPOSITORY VERSION KIND
+REASON`. `--json` adds to each package `explanations`: `repo`, `versions`,
+`kind` (`newest`, `open-pr`, `ignored`, `not-allowed`, `disabled`,
+`no-rule`, `no-config`, `mixed`, `unknown`), `reason`, `directories` when
+known, and `pull_request` (`number`, `url`, `target`, `opened_at`, `draft`,
+`checks`, `failing`, `failing_since`, `conflicting`, `other_prs`); each
+repository gets `pull_requests_error` or `config_error` when a read
+failed.
+
+**Explain limits.** The SBOM names no manifest, so a package declared in
+no manifest read (a transitive one, or in an Actions workflow or a
+Dockerfile in a repository with several such projects) cannot be tied to
+a project. The newest version is the newest among the selected
+repositories, not the newest released, and an ignore is judged against
+it. Dependabot's open-PR limit, schedules, security-only configs and
+private registries are not checked: such a case reads `unknown`.
+
 ## Dependabot coverage
 
 `deps-handler coverage` answers which parts of the selected repositories no

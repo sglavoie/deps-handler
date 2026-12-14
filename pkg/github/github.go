@@ -64,6 +64,9 @@ type Check struct {
 	// GitHub reports only the latest status per context, and a status
 	// never stands in for a check run of the same name or the reverse.
 	Status bool `json:"-"`
+	// At is when a check run completed or a status was set; zero when
+	// GitHub did not say, as for a check still running.
+	At time.Time `json:"-"`
 }
 
 type Author struct {
@@ -390,10 +393,10 @@ query($owner: String!, $name: String!, $search: String!) {
         last: commits(last: 1) {
           nodes { commit { oid statusCheckRollup { contexts(first: 100) { totalCount nodes {
             __typename
-            ... on CheckRun { name status conclusion checkSuite {
+            ... on CheckRun { name status conclusion completedAt checkSuite {
               databaseId app { databaseId } workflowRun { event workflow { databaseId } }
             } }
-            ... on StatusContext { context state }
+            ... on StatusContext { context state createdAt }
           } } } } }
         }
         comments(last: 50) { totalCount nodes { body createdAt author { login } } }
@@ -424,6 +427,10 @@ type gqlCheckRollup struct {
 			}
 			Context string
 			State   string
+			// CompletedAt is when a check run finished, CreatedAt when a
+			// status was set: how long a failure has stood on this commit.
+			CompletedAt time.Time
+			CreatedAt   time.Time
 		}
 	}
 }
@@ -639,9 +646,9 @@ func (c *client) FetchRepo(ctx context.Context, owner, name string) (*Repo, erro
 			for _, cx := range contexts.Nodes {
 				switch cx.Typename {
 				case "StatusContext":
-					pr.Checks = append(pr.Checks, Check{Name: cx.Context, State: statusState(cx.State), Status: true})
+					pr.Checks = append(pr.Checks, Check{Name: cx.Context, State: statusState(cx.State), Status: true, At: cx.CreatedAt})
 				case "CheckRun":
-					c := Check{Name: cx.Name, State: checkRunState(cx.Status, cx.Conclusion)}
+					c := Check{Name: cx.Name, State: checkRunState(cx.Status, cx.Conclusion), At: cx.CompletedAt}
 					if s := cx.CheckSuite; s != nil {
 						c.Suite = s.DatabaseID
 						if s.App != nil {

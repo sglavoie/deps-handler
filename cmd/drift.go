@@ -41,6 +41,7 @@ func newDriftCmd() *cobra.Command {
 	var (
 		repos, owners, ecosystems, packages []string
 		allRepos, all, transitive, refresh  bool
+		explain                             bool
 		minRepos                            int
 	)
 	c := &cobra.Command{
@@ -67,15 +68,27 @@ With --package, only the named packages are shown, aligned or not, with
 the version each repository uses. Give a bare name, or ecosystem:name to
 pick one ecosystem, such as npm:react or go:golang.org/x/net.
 
+With --explain, each repository behind the newest version says why, as
+far as GitHub shows it: an open Dependabot PR to a newer version, with its
+age and checks; else a reason in its Dependabot config, such as no rule
+for the package's project, version updates disabled, or an ignore or allow
+list that rules the update out; else Unknown, with what is known. The
+newest version any selected repository uses is the reference. With
+--package, every repository using the package gets a row; without it,
+only those behind. --explain reads each repository's open Dependabot PRs
+and, when no PR updates the package, its Dependabot config and the
+manifests needed to tell which project uses the package; nothing is
+cached, and nothing is written.
+
 With --repo, only the named repositories are compared, and with --owner
 only those of the named owners; given both, --repo names repositories
 of those owners. Dependabot selects them the same way.
 
 Exits 1 if a repository's dependencies could not be read (the others are
-still compared), 2 when the command line is wrong, and 130 when interrupted.`,
+still compared), or with --explain its PRs or config could not be read, 2 when the command line is wrong, and 130 when interrupted.`,
 		Example: `  deps-handler drift
-  deps-handler drift --owner acme --ecosystem npm
   deps-handler drift --package react --package go:golang.org/x/net
+  deps-handler drift --package npm:react --explain
   deps-handler drift --json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -130,7 +143,6 @@ still compared), 2 when the command line is wrong, and 130 when interrupted.`,
 			if err := cache.save(); err != nil {
 				fmt.Fprintln(cmd.ErrOrStderr(), "deps-handler: warning: SBOM cache not saved:", err)
 			}
-			status.Close()
 
 			opt := drift.Options{Transitive: transitive, All: all, MinRepos: minRepos, Ecosystems: ecosystems, Packages: packages}
 			if len(packages) > 0 {
@@ -142,17 +154,29 @@ still compared), 2 when the command line is wrong, and 130 when interrupted.`,
 			}
 			inputs := driftRepos(reads)
 			found := drift.Analyze(inputs, opt)
-			out := cmd.OutOrStdout()
-			switch format {
-			case "json":
-				err = driftJSON(out, reads, found)
-			case "list":
-				err = driftList(out, found)
-			default:
-				var next string
-				if len(found) > 0 && len(packages) == 0 {
-					next = driftPackageCommand(found[0], repos, owners, allRepos, transitive)
+			var ex *driftExplained
+			if explain {
+				ex = explainDrift(ctx, found, status)
+				if ctx.Err() != nil {
+					return errInterrupted
 				}
+			}
+			status.Close()
+			out := cmd.OutOrStdout()
+			var next string
+			if len(found) > 0 && len(packages) == 0 {
+				next = driftPackageCommand(found[0], repos, owners, allRepos, transitive, explain)
+			}
+			switch {
+			case format == "json":
+				err = driftJSON(out, reads, found, ex)
+			case format == "list" && ex != nil:
+				err = driftExplainList(out, cmd.ErrOrStderr(), found, ex)
+			case format == "list":
+				err = driftList(out, found)
+			case ex != nil:
+				err = driftExplainTable(out, reads, found, ex, len(packages) > 0, len(inputs), next)
+			default:
 				err = driftTable(out, reads, found, opt, len(inputs), next)
 			}
 			if err != nil {
@@ -162,6 +186,9 @@ still compared), 2 when the command line is wrong, and 130 when interrupted.`,
 				if r.Err != nil {
 					return exitError{code: 1}
 				}
+			}
+			if ex != nil && len(ex.failures()) > 0 {
+				return exitError{code: 1}
 			}
 			return nil
 		},
@@ -176,6 +203,7 @@ still compared), 2 when the command line is wrong, and 130 when interrupted.`,
 	c.Flags().BoolVar(&transitive, "transitive", false, "also compare packages only other packages depend on")
 	c.Flags().IntVar(&minRepos, "min-repos", 2, "only show packages at least this many repos use")
 	c.Flags().BoolVar(&refresh, "refresh", false, "generate every SBOM again rather than reuse cached ones")
+	c.Flags().BoolVar(&explain, "explain", false, "say why each repo is behind: an open PR, its Dependabot config, or Unknown")
 	keepEmpty(c, "repo", "owner", "ecosystem", "package")
 	completeSelection(c)
 	return c
@@ -420,27 +448,22 @@ func versionSummary(p drift.Package) string {
 	return strings.Join(parts, " · ")
 }
 
-func driftPackageCommand(p drift.Package, repos, owners []string, includeSkipped, transitive bool) string {
+func driftPackageCommand(p drift.Package, repos, owners []string, includeSkipped, transitive, explain bool) string {
 	sub := withRepoSelection("drift --package "+shellQuote(p.Ecosystem+":"+p.Name), repos, owners, includeSkipped)
 	if transitive {
 		sub += " --transitive"
+	}
+	if explain {
+		sub += " --explain"
 	}
 	return displayCommand(sub)
 }
 
 func driftTable(w io.Writer, reads []sbomRead, found []drift.Package, opt drift.Options, repoCount int, next string) error {
-	ok, cached := 0, 0
-	var oldest time.Time
+	ok := 0
 	for _, r := range reads {
-		if r.Err != nil {
-			continue
-		}
-		ok++
-		if r.Cached {
-			cached++
-			if oldest.IsZero() || r.FetchedAt.Before(oldest) {
-				oldest = r.FetchedAt
-			}
+		if r.Err == nil {
+			ok++
 		}
 	}
 	repoTotal := fmt.Sprintf("%d %s", repoCount, plural(repoCount, "repo", "repos"))
@@ -495,6 +518,28 @@ func driftTable(w io.Writer, reads []sbomRead, found []drift.Package, opt drift.
 			}
 		}
 	}
+	_, err := fmt.Fprintln(w, "\n"+strings.Join(driftFooter(reads, found, repoCount, next, "see each repo's version: "), "\n"))
+	return err
+}
+
+// driftFooter is the summary under a drift table: how much drifts, where
+// the dependency graphs came from, and the repositories not read.
+func driftFooter(reads []sbomRead, found []drift.Package, repoCount int, next, nextLabel string) []string {
+	ok, cached := 0, 0
+	var oldest time.Time
+	for _, r := range reads {
+		if r.Err != nil {
+			continue
+		}
+		ok++
+		if r.Cached {
+			cached++
+			if oldest.IsZero() || r.FetchedAt.Before(oldest) {
+				oldest = r.FetchedAt
+			}
+		}
+	}
+	repoTotal := fmt.Sprintf("%d %s", repoCount, plural(repoCount, "repo", "repos"))
 	var lines []string
 	if len(found) > 0 {
 		drifting := 0
@@ -527,13 +572,12 @@ func driftTable(w io.Writer, reads []sbomRead, found []drift.Package, opt drift.
 		}
 	}
 	if next != "" {
-		lines = append(lines, "see each repo's version: "+next)
+		lines = append(lines, nextLabel+next)
 	}
 	for i := range lines {
 		lines[i] = report.Plain(lines[i])
 	}
-	_, err := fmt.Fprintln(w, "\n"+strings.Join(lines, "\n"))
-	return err
+	return lines
 }
 
 // readError is why r could not be read, without the repository name the
@@ -561,7 +605,7 @@ func driftList(w io.Writer, found []drift.Package) error {
 	return tw.Flush()
 }
 
-func driftJSON(w io.Writer, reads []sbomRead, found []drift.Package) error {
+func driftJSON(w io.Writer, reads []sbomRead, found []drift.Package, ex *driftExplained) error {
 	type repo struct {
 		Repo      string     `json:"repo"`
 		Cached    bool       `json:"cached"`
@@ -569,11 +613,18 @@ func driftJSON(w io.Writer, reads []sbomRead, found []drift.Package) error {
 		Packages  int        `json:"packages"`
 		RenamedTo string     `json:"renamed_to,omitempty"`
 		Error     string     `json:"error,omitempty"`
+		// Set with --explain, for the reads that failed.
+		PRsError    string `json:"pull_requests_error,omitempty"`
+		ConfigError string `json:"config_error,omitempty"`
+	}
+	type pkg struct {
+		drift.Package
+		Explanations []drift.Explanation `json:"explanations,omitempty"`
 	}
 	doc := struct {
-		Repos    []repo          `json:"repos"`
-		Packages []drift.Package `json:"packages"`
-	}{Repos: []repo{}, Packages: found}
+		Repos    []repo `json:"repos"`
+		Packages []pkg  `json:"packages"`
+	}{Repos: []repo{}, Packages: []pkg{}}
 	for _, r := range reads {
 		e := repo{Repo: r.Repo, Cached: r.Cached}
 		if r.Err != nil {
@@ -582,14 +633,27 @@ func driftJSON(w io.Writer, reads []sbomRead, found []drift.Package) error {
 			at := r.FetchedAt
 			e.FetchedAt, e.Packages, e.RenamedTo = &at, len(r.SBOM.Packages), r.SBOM.Repository
 		}
-		doc.Repos = append(doc.Repos, e)
-	}
-	for i := range doc.Packages {
-		for j := range doc.Packages[i].Versions {
-			if doc.Packages[i].Versions[j].Repos == nil {
-				doc.Packages[i].Versions[j].Repos = []string{}
+		if ev := ex.evidence(cmp.Or(r.SBOM.Repository, r.Repo)); ev != nil {
+			if ev.PRsErr != nil {
+				e.PRsError = ev.PRsErr.Error()
+			}
+			if ev.ConfigErr != nil {
+				e.ConfigError = ev.ConfigErr.Error()
 			}
 		}
+		doc.Repos = append(doc.Repos, e)
+	}
+	for i, p := range found {
+		for j := range p.Versions {
+			if p.Versions[j].Repos == nil {
+				p.Versions[j].Repos = []string{}
+			}
+		}
+		e := pkg{Package: p}
+		if ex != nil {
+			e.Explanations = ex.rows[i]
+		}
+		doc.Packages = append(doc.Packages, e)
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")

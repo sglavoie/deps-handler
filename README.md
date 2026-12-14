@@ -174,6 +174,7 @@ deps-handler status --package typescript  # each PR updating one package, with f
 deps-handler repos                        # effective policy per repo (--json, -r, --owner)
 deps-handler drift                        # packages your repos use at different versions
 deps-handler drift --package react        # where one package stands in each repo
+deps-handler drift --package react --explain  # why each repo is behind on it
 deps-handler coverage                     # projects Dependabot's config misses
 deps-handler dependabot                   # dry run: report only
 deps-handler dependabot --apply           # merge safe PRs
@@ -237,6 +238,41 @@ cannot be ordered: they are shown but never counted as newest or behind.
 GitHub generates at most 100 SBOMs an hour, so each is cached for six hours;
 `--refresh` generates them again. A repository that cannot be read is
 reported and makes the command exit 1, after the others are compared.
+
+`--explain` says why each repository is behind, so you know where to look:
+
+```text
+$ dh drift --package npm:react --explain
+react (npm) · newest 19.0.0 · major drift
+╭────────────────┬─────────┬──────────────────────────────────────────────────────────────╮
+│ REPOSITORY     │ VERSION │ REASON                                                       │
+├────────────────┼─────────┼──────────────────────────────────────────────────────────────┤
+│ acme/web       │ 19.0.0  │ Newest among selected repos                                  │
+│ acme/admin     │ 18.3.1  │ Major updates ignored for react in .github/dependabot.yml    │
+│ acme/api       │ 18.3.1  │ PR #142 to 19.0.0 open 12 days, typecheck failing for 3 days │
+│ acme/tools     │ 18.3.1  │ Unknown — covered by updates[0] for /, no matching open PR   │
+│ acme/dashboard │ 18.2.0  │ Version updates disabled for /apps/dashboard (updates[0])    │
+│ acme/docs      │ 17.0.2  │ No matching Dependabot rule for /docs                        │
+╰────────────────┴─────────┴──────────────────────────────────────────────────────────────╯
+
+5 repos behind explained: 1 open PR · 1 ignored · 1 disabled · 1 no rule · 1 unknown
+1 package drifts across 6 repos
+dependency graphs: 6 read from GitHub
+```
+
+An open Dependabot PR to a newer version comes first, with its age and
+checks (how long a check has been failing is told apart from how long the
+PR has been open). Without one, the reason comes from the repository's
+Dependabot config: no config, no rule for the package's project, updates
+disabled with `open-pull-requests-limit: 0`, or an `ignore` or `allow` list
+that rules the jump out. In a monorepo, the manifests (`package.json`,
+`go.mod`) tell which project uses the package, so an unrelated uncovered
+app is not blamed. When the evidence does not settle it, the reason says
+`Unknown` and what is known. Without `--package`, one table lists the
+repositories behind across every package `drift` selects. `--list` gives
+one line per package and repository with a `KIND`, and `--json` adds
+`explanations` to each package. Without `--explain`, `drift` reads nothing
+but the dependency graphs.
 
 ### Find projects Dependabot misses
 
@@ -676,6 +712,7 @@ go run -tags demo . status                       # compact Dependabot overview
 go run -tags demo . dependabot --open --review --apply
 go run -tags demo . verdicts
 go run -tags demo . drift                        # version drift across the repos
+go run -tags demo . drift --explain              # why each repo is behind
 go run -tags demo . coverage                     # projects Dependabot misses
 go run -tags demo . pr list
 go run -tags demo . pr merge                     # preview merge gates

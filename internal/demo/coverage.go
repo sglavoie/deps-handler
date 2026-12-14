@@ -20,15 +20,16 @@ var trees = map[string]map[string]string{
 	"acme/storefront": {
 		".github/dependabot.yml":       "version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /" + weekly + "\n",
 		".github/workflows/ci.yml":     "",
-		"package.json":                 `{"name": "storefront", "workspaces": ["packages/*"]}`,
+		"package.json":                 `{"name": "storefront", "workspaces": ["packages/*"], "dependencies": {"axios": "^1.7.7", "lodash": "^4.17.20"}, "devDependencies": {"typescript": "~5.6.3", "vite": "^6.0.3"}}`,
 		"package-lock.json":            "",
 		"packages/ui/package.json":     `{"name": "@acme/ui"}`,
-		"apps/admin/package.json":      `{"name": "admin"}`,
+		"apps/admin/package.json":      `{"name": "admin", "dependencies": {"react": "18.3.1"}}`,
 		"apps/admin/package-lock.json": "",
 	},
-	// A Docker rule aimed at a release branch only.
+	// A Docker rule aimed at a release branch only, and React majors ignored.
 	"acme/billing": {
 		".github/dependabot.yml": "version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /" + weekly +
+			"\n    ignore:\n      - dependency-name: react\n        update-types: [\"version-update:semver-major\"]" +
 			"\n  - package-ecosystem: docker\n    directory: /\n    target-branch: release" + weekly +
 			"\n  - package-ecosystem: github-actions\n    directory: /" + weekly + "\n",
 		".github/workflows/ci.yml": "",
