@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/sglavoie/deps-handler/pkg/github"
+	"github.com/sglavoie/deps-handler/pkg/policy"
+	"github.com/sglavoie/deps-handler/pkg/review"
 )
 
 type testClient struct {
@@ -299,6 +301,27 @@ func TestFixDoesNotEditPassingPR(t *testing.T) {
 	s, _, a, w := service(p)
 	got, err := s.Fix(context.Background(), p.Target, "")
 	if err != nil || !got.ChecksPassing || a.calls != 0 || w.pushes != 0 || got.RepairCommand != "" {
+		t.Fatalf("%+v %v; agent %+v ws %+v", got, err, a, w)
+	}
+}
+
+func TestFixRepairsGreenPRAnAgentRejected(t *testing.T) {
+	old := snapshot(github.CheckPassed)
+	next := old
+	next.HeadOID = "new-head"
+	rejected := policy.Verdict{Summary: "JAVA_HOME still points at zulu25", Concerns: []string{"Dockerfile:27 hardcodes zulu25"}}
+	s, _, a, w := service(old, old, next, next, next)
+	s.Verdicts = []review.Entry{
+		{Key: "o/r#70 v4 x old-head", HeadOID: "old-head", Verdict: rejected},
+		{Key: "o/r#7 v4 x stale-head", HeadOID: "stale-head", Verdict: rejected},
+	}
+	if got, err := s.Fix(context.Background(), old.Target, ""); err != nil || a.calls != 0 || w.pushes != 0 {
+		t.Fatalf("other PR or head repaired: %+v %v calls=%d", got, err, a.calls)
+	}
+	s, _, a, w = service(old, old, next, next, next)
+	s.Verdicts = []review.Entry{{Key: "O/R#7 v4 x old-head", HeadOID: "old-head", Verdict: rejected}}
+	got, err := s.Fix(context.Background(), old.Target, "")
+	if err != nil || !got.ChecksPassing || a.calls != 2 || !a.writable[1] || w.pushes != 1 || !strings.Contains(a.prompt, "zulu25") {
 		t.Fatalf("%+v %v; agent %+v ws %+v", got, err, a, w)
 	}
 }

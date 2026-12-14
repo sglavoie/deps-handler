@@ -158,6 +158,10 @@ func newPRTaskCmd(fix bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			verdicts, err := openVerdicts(cmd)
+			if err != nil {
+				return err
+			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 			defer stop()
 			status := report.NewStatus(ctx, cmd.ErrOrStderr())
@@ -190,6 +194,7 @@ func newPRTaskCmd(fix bool) *cobra.Command {
 			service := &pr.Service{Client: client, Agent: agent, Plan: plan, Workspace: workspace,
 				AgentTimeout: cfg.Timeout, WaitTimeout: waitTimeout, PollInterval: 10 * time.Second, MaxAttempts: attempts, Push: push,
 				Progress: func(message string) { status.Progress(review.Clean(message)) },
+				Verdicts: verdicts.Entries(),
 			}
 			var result pr.Result
 			if fix {
@@ -313,6 +318,10 @@ reconciliation; commits on the base branch must first be merged/rebased onto
 the PR branch.
 The command never resets or cleans the checkout. Ignored dependencies are
 reused, and the directory is kept on every outcome.
+
+A cached agent verdict rejecting the PR's current head ("verdicts") is
+handed to the agent as evidence, and makes passing checks no reason to stop:
+the agent verifies its concerns and repairs the confirmed ones.
 
 Requires Claude or Codex. It never merges the PR; reviews and other manual
 merge gates remain in the report. A failed repair keeps its checkout for
