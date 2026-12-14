@@ -42,6 +42,8 @@ func newDependabotView(compact bool) *cobra.Command {
 		agentName  string
 		maxReviews int
 		open       bool
+		byPackage  bool
+		packages   []string
 		parallel   = runner.DefaultParallel
 		reviewPar  = runner.DefaultReviewParallel
 	)
@@ -122,6 +124,22 @@ no repository of; and 130 when interrupted.`,
 			}
 			if err := checkSelection(cmd, repos, owners); err != nil {
 				return err
+			}
+			if cmd.Flags().Changed("package") {
+				if len(packages) == 0 || gaveEmpty(cmd, "package") {
+					return usageError{errors.New("--package needs a package name")}
+				}
+				for i := range packages {
+					if packages[i] = strings.TrimSpace(packages[i]); packages[i] == "" || strings.HasSuffix(packages[i], ":") {
+						return usageError{errors.New("--package has an empty package name")}
+					}
+				}
+				if byPackage {
+					return usageError{errors.New("--by-package and --package cannot be used together; --package already groups by update")}
+				}
+			}
+			if (byPackage || len(packages) > 0) && format == "json" {
+				return usageError{errors.New("--by-package and --package print text only; status --json gives the full results to group")}
 			}
 			cfg, err := loadConfig()
 			if err != nil {
@@ -227,6 +245,20 @@ no repository of; and 130 when interrupted.`,
 				if err := report.JSON(out, apply, shown); err != nil {
 					return err
 				}
+			case len(packages) > 0:
+				diagnose := func(repo string, number int) string {
+					return displayCommand(fmt.Sprintf("pr diagnose %s#%d", repo, number))
+				}
+				if err := report.PackageDetail(out, shown, packages, diagnose); err != nil {
+					return err
+				}
+			case byPackage:
+				detail := func(pkg string) string {
+					return withRepoSelection(displayCommand("status"), nil, owners, false) + " --package " + shellQuote(pkg)
+				}
+				if err := report.PackageOverview(out, shown, detail); err != nil {
+					return err
+				}
 			case compact:
 				if err := report.Overview(out, shown, len(results)-len(shown), next); err != nil {
 					return err
@@ -262,13 +294,30 @@ the same result schema as dependabot --open --json.
 
 With --owner, only the configured repositories of the named owners are
 shown, leaving out those set to skip: true; the next command keeps the
-same --owner selection. Exits 2 for an --owner the config has no
-repository of.`
-		c.Example = "  deps-handler status\n  deps-handler status --owner acme\n  deps-handler status --json"
+same --owner selection.
+
+With --by-package, the same PRs are grouped by the update they propose:
+one row per package and version transition, with its PRs in the four
+buckets and the distinct repositories counted apart, widest failure first.
+With --package NAME (or ecosystem:name, repeatable), each transition of
+that package is listed PR by PR, with failing checks, hold reasons, and the
+failing checks two or more repositories share. A PR of a grouped update is
+listed under each package it updates; one without dependency metadata is
+listed apart, never matched by its title. The ecosystem comes from
+Dependabot's branch name; "?" marks an ecosystem or version Dependabot did
+not give. Both views are text: --list and --table print the same, and
+--json is refused with them.
+
+Exits 1 if a repository could not be read, 2 for an --owner the config has
+no repository of or another command line mistake.`
+		c.Example = "  deps-handler status\n  deps-handler status --owner acme --by-package\n  deps-handler status --package npm:typescript\n  deps-handler status --json"
 		output = addOutputFlags(c, false)
 		c.Flags().StringSliceVar(&owners, "owner", nil, "only show the configured repos of these owners (repeatable)")
 		keepEmpty(c, "owner")
 		_ = c.RegisterFlagCompletionFunc("owner", completeFromConfig(func(r config.Repo) string { return r.Owner }))
+		c.Flags().BoolVar(&byPackage, "by-package", false, "group open PRs by the package update they propose")
+		c.Flags().StringSliceVarP(&packages, "package", "p", nil, "show each PR updating these packages, as name or ecosystem:name (repeatable)")
+		keepEmpty(c, "package")
 		c.Flags().Lookup("table").Usage = "print the compact text summary (default)"
 		c.Flags().Lookup("list").Usage = "print the compact text summary"
 		return c

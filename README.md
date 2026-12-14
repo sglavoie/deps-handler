@@ -22,6 +22,33 @@ would merge / waiting / held / failing, and a next command. It makes read-only
 GitHub requests without agent reviews; `status --json` uses the same schema as
 `dependabot --open --json`. Run `dependabot` for the full dry run.
 
+To check whether one upgrade fails in several repositories before merging a
+batch, group the same PRs by the update they propose, then drill into one
+package:
+
+```text
+$ dh status --by-package
+PACKAGE           ECOSYSTEM      UPDATE         REPOS  PRS  WOULD MERGE  WAITING  HELD  FAILING
+typescript        npm            5.7.2 → 5.8.0  4      4    1            0        1     2 in 2 repos
+actions/checkout  githubactions  4.2.1 → 4.2.2  3      3    3            0        0     0
+
+failing in 2 repos: npm:typescript 5.7.2 → 5.8.0
+next: dh status --package npm:typescript
+
+$ dh status --package typescript
+typescript (npm)  5.7.2 → 5.8.0  ·  4 PRs in 4 repos
+  acme/api#42     failing      typecheck, test
+  acme/web#81     failing      typecheck
+  acme/admin#17   held         minor update exceeds limit (patch)
+  acme/worker#23  would merge
+  shared failing check in 2 repos: typecheck
+
+a shared check name is a clue, not a cause; diagnose one: dh pr diagnose acme/api#42
+```
+
+Both views are read-only text, keep `--owner`, and refuse `--json`; see
+[behaviour](docs/behaviour.md#status-by-package) for how updates are matched.
+
 Bare `dh` or `deps-handler` prints help, with a pointer to `status` on a terminal.
 It makes no network requests and needs no config. Piped bare output and explicit
 `--help` / `help` print help without the pointer. After `init --discover` writes
@@ -98,9 +125,12 @@ and scheduled jobs that used `run` to use `dependabot` with the same flags.
 deps-handler init                         # write an example config, then list your repos in it
 deps-handler init --discover              # or fill it with your repos that use Dependabot
 deps-handler status                       # compact, read-only Dependabot overview (--owner)
+deps-handler status --by-package          # the same PRs grouped by proposed update
+deps-handler status --package typescript  # each PR updating one package, with failing checks
 deps-handler repos                        # effective policy per repo (--json, -r, --owner)
 deps-handler drift                        # packages your repos use at different versions
 deps-handler drift --package react        # where one package stands in each repo
+deps-handler coverage                     # projects Dependabot's config misses
 deps-handler dependabot                   # dry run: report only
 deps-handler dependabot --apply           # merge safe PRs
 deps-handler dependabot --open            # only repos with open Dependabot PRs
@@ -159,6 +189,57 @@ cannot be ordered: they are shown but never counted as newest or behind.
 GitHub generates at most 100 SBOMs an hour, so each is cached for six hours;
 `--refresh` generates them again. A repository that cannot be read is
 reported and makes the command exit 1, after the others are compared.
+
+### Find projects Dependabot misses
+
+A new app in a monorepo can slip past both `status` and `drift` if nobody
+adds it to `.github/dependabot.yml`. `dh coverage` audits the default branch
+of each configured repository: it finds the npm, Go module, Docker and
+GitHub Actions projects, checks each against the config's version-update
+rules, and prints copyable YAML for the gaps.
+
+```text
+$ dh coverage --repo storefront --repo billing --repo docs
+╭─────────────────┬────────────────┬─────────────┬───────────┬───────────────────────────────────────────────────────────────╮
+│ REPOSITORY      │ ECOSYSTEM      │ DIRECTORY   │ COVERAGE  │ NOTE                                                          │
+├─────────────────┼────────────────┼─────────────┼───────────┼───────────────────────────────────────────────────────────────┤
+│ acme/storefront │ npm            │ /           │ Covered   │ with 1 workspace member                                       │
+│ acme/storefront │ npm            │ /apps/admin │ Missing   │                                                               │
+│ acme/storefront │ github-actions │ /           │ Missing   │                                                               │
+│ acme/billing    │ docker         │ /           │ Uncertain │ updates[1] checks branch release, not the default branch main │
+│ acme/billing    │ npm            │ /           │ Covered   │                                                               │
+│ acme/billing    │ github-actions │ /           │ Covered   │                                                               │
+│ acme/docs       │ npm            │ /           │ Disabled  │ updates[0] sets open-pull-requests-limit: 0                   │
+│ acme/docs       │ github-actions │ /           │ Covered   │                                                               │
+╰─────────────────┴────────────────┴─────────────┴───────────┴───────────────────────────────────────────────────────────────╯
+
+acme/storefront: add under updates: in .github/dependabot.yml
+
+  - package-ecosystem: npm
+    directory: /apps/admin
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+4 of 8 projects covered across 3 repos · 2 missing · 1 uncertain · 1 disabled
+coverage means a version-update rule applies, not that a PR will be opened
+```
+
+A workspace member the root's `workspaces` (or `pnpm-workspace.yaml`) claims
+is carried by the root's rule; a `package.json` no workspace claims is an
+independent project that needs its own. `directories` patterns are matched
+as Dependabot matches them. A repository without a config gets a complete
+starter file. Only confirmed gaps (`Missing`) get YAML; `Uncertain` rows say
+what evidence is missing. Coverage means a rule applies, not that a PR will
+be opened or that dependencies are current. Nothing is written: editing the
+config and opening the PR are left to you. `--repo` / `--owner` select
+repositories as `drift` does, and `--list` and `--json` are available. A
+repository that cannot be read, or whose config cannot be parsed, is
+reported apart from the gaps and makes the command exit 1, after the others
+are audited; gaps alone exit 0.
 
 ### List open PRs
 
@@ -547,6 +628,7 @@ go run -tags demo . status                       # compact Dependabot overview
 go run -tags demo . dependabot --open --review --apply
 go run -tags demo . verdicts
 go run -tags demo . drift                        # version drift across the repos
+go run -tags demo . coverage                     # projects Dependabot misses
 go run -tags demo . pr list
 go run -tags demo . pr merge                     # preview merge gates
 go run -tags demo . pr merge --apply
@@ -818,7 +900,7 @@ discarded and cannot become a cached approval for a later run.
 `init`, `repos` and `verdicts` also exit `1` if their output cannot be
 written, including confirmations after a config or cache change.
 
-Report commands (`dependabot`, `repos`, `drift`, `verdicts`, and `pr list`, `merge`,
+Report commands (`dependabot`, `repos`, `drift`, `coverage`, `verdicts`, and `pr list`, `merge`,
 `handle`, `diagnose`, `fix`, `rerun`, `eval`) default to bordered tables, with
 colors on a terminal and wrapped cells for long values. Use `--list` for the original output or `--json`
 for machine-readable output; `--table` explicitly selects the default.

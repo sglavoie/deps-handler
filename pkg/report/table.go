@@ -140,13 +140,13 @@ func wrapTableCell(value string, width int) string {
 
 func valueColor(value string) string {
 	switch strings.ToLower(value) {
-	case "approved", "pass", "passed", "passing", "yes", "patch":
+	case "approved", "pass", "passed", "passing", "yes", "patch", "covered":
 		return green
-	case "rejected", "fail", "failed", "failure", "major":
+	case "rejected", "fail", "failed", "failure", "major", "missing":
 		return red
-	case "pending", "waiting", "minor", "unknown", "stale":
+	case "pending", "waiting", "minor", "unknown", "stale", "uncertain":
 		return yellow
-	case "no", "any", "skipped":
+	case "no", "any", "skipped", "disabled":
 		return dim
 	}
 	// Only strip a glyph we generate for this exact status.

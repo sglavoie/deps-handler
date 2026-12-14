@@ -101,21 +101,23 @@ type Comment struct {
 }
 
 type PullRequest struct {
-	Number         int       `json:"number"`
-	Title          string    `json:"title"`
-	URL            string    `json:"url"`
-	Author         string    `json:"author"`
-	IsDraft        bool      `json:"is_draft"`
-	CreatedAt      time.Time `json:"created_at"`
-	HeadOID        string    `json:"head_oid"`
-	BaseRef        string    `json:"base_ref"`
-	BaseOID        string    `json:"base_oid"`
-	Mergeable      string    `json:"mergeable"`       // MERGEABLE, CONFLICTING, UNKNOWN
-	MergeState     string    `json:"merge_state"`     // CLEAN, BEHIND, BLOCKED, DIRTY, ...
-	ReviewDecision string    `json:"review_decision"` // APPROVED, REVIEW_REQUIRED, ...
-	CommitCount    int       `json:"commit_count"`
-	Commits        []Commit  `json:"commits"`
-	Checks         []Check   `json:"checks"`
+	Number    int       `json:"number"`
+	Title     string    `json:"title"`
+	URL       string    `json:"url"`
+	Author    string    `json:"author"`
+	IsDraft   bool      `json:"is_draft"`
+	CreatedAt time.Time `json:"created_at"`
+	HeadOID   string    `json:"head_oid"`
+	// HeadRef is the head branch, such as dependabot/npm_and_yarn/x-1.2.3.
+	HeadRef        string   `json:"head_ref,omitempty"`
+	BaseRef        string   `json:"base_ref"`
+	BaseOID        string   `json:"base_oid"`
+	Mergeable      string   `json:"mergeable"`       // MERGEABLE, CONFLICTING, UNKNOWN
+	MergeState     string   `json:"merge_state"`     // CLEAN, BEHIND, BLOCKED, DIRTY, ...
+	ReviewDecision string   `json:"review_decision"` // APPROVED, REVIEW_REQUIRED, ...
+	CommitCount    int      `json:"commit_count"`
+	Commits        []Commit `json:"commits"`
+	Checks         []Check  `json:"checks"`
 	// ChecksOID is the commit Checks were read from; checks for any commit
 	// but HeadOID say nothing about what would be merged.
 	ChecksOID string `json:"checks_oid"`
@@ -368,7 +370,7 @@ query($owner: String!, $name: String!, $search: String!) {
     issueCount
     nodes {
       ... on PullRequest {
-        number state title url isDraft createdAt headRefOid baseRefName baseRefOid
+        number state title url isDraft createdAt headRefOid headRefName baseRefName baseRefOid
         mergeable mergeStateStatus reviewDecision
         baseRef { target { ... on Commit { committedDate } } }
         author { login }
@@ -441,6 +443,7 @@ type gqlRepo struct {
 			IsDraft          *bool
 			CreatedAt        time.Time
 			HeadRefOid       string
+			HeadRefName      string
 			BaseRefName      string
 			BaseRefOid       string
 			Mergeable        string
@@ -566,6 +569,7 @@ func (c *client) FetchRepo(ctx context.Context, owner, name string) (*Repo, erro
 			IsDraft:        *n.IsDraft,
 			CreatedAt:      n.CreatedAt,
 			HeadOID:        n.HeadRefOid,
+			HeadRef:        n.HeadRefName,
 			BaseRef:        n.BaseRefName,
 			BaseOID:        n.BaseRefOid,
 			Mergeable:      n.Mergeable,

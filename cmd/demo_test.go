@@ -195,3 +195,25 @@ func TestDemoUnsupportedPRCommandsNameAvailableCommands(t *testing.T) {
 		t.Fatal(code, out, stderr)
 	}
 }
+
+// coverage audits the demo's fictional file trees without a request.
+func TestDemoCoverageOffline(t *testing.T) {
+	oldTransport := http.DefaultTransport
+	http.DefaultTransport = demoNoNetwork{t}
+	t.Cleanup(func() { http.DefaultTransport = oldTransport })
+	code, out, stderr := run("coverage")
+	if code != 0 || stderr != "" {
+		t.Fatalf("code %d, %s\n%s", code, stderr, out)
+	}
+	for _, want := range []string{
+		"acme/storefront: add under updates: in .github/dependabot.yml",
+		"directory: /apps/admin", "with 1 workspace member",
+		"acme/search: no Dependabot config; create .github/dependabot.yml",
+		"Uncertain", "Disabled", "directory: /tools",
+		"10 of 18 projects covered across 5 repos",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+}

@@ -67,16 +67,36 @@ func countOverview(r runner.RepoResult) overviewCounts {
 		return c
 	}
 	for _, d := range pending(r) {
-		switch {
-		case len(d.FailedChecks) > 0:
+		switch overviewCategory(r, d) {
+		case categoryFailing:
 			c.fail++
-		case d.Action == policy.ActionMerge && applies(true, r):
+		case categoryMerge:
 			c.merge++
-		case d.Action == policy.ActionWait || d.Action == policy.ActionRebase && applies(true, r):
+		case categoryWaiting:
 			c.wait++
 		default:
 			c.held++
 		}
 	}
 	return c
+}
+
+const (
+	categoryMerge   = "would merge"
+	categoryWaiting = "waiting"
+	categoryHeld    = "held"
+	categoryFailing = "failing"
+)
+
+// overviewCategory is the one status bucket a pending decision of r falls in.
+func overviewCategory(r runner.RepoResult, d policy.Decision) string {
+	switch {
+	case len(d.FailedChecks) > 0:
+		return categoryFailing
+	case d.Action == policy.ActionMerge && applies(true, r):
+		return categoryMerge
+	case d.Action == policy.ActionWait || d.Action == policy.ActionRebase && applies(true, r):
+		return categoryWaiting
+	}
+	return categoryHeld
 }

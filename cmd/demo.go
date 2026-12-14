@@ -44,6 +44,7 @@ func init() {
 	}
 	newPRWorkspace = func(root string) pr.Workspace { return &demo.PRWorkspace{Client: prClient, Root: root} }
 	newDependencyClient = func() (github.DependencyClient, error) { return demo.Dependencies{}, nil }
+	newCoverageClient = func() (github.CoverageClient, error) { return demo.Repositories{}, nil }
 	client := demo.NewClient()
 	newClient = func() (github.Client, error) { return client, nil }
 	newAgent = func(config.Agent, string) (review.Agent, error) { return demo.Agent{}, nil }

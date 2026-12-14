@@ -449,6 +449,48 @@ Status has no `--apply` or review flags. Its exit codes follow the dry run:
 0 for successful evaluation, 1 for processing/output errors, 2 for usage errors,
 and 130 for interruption. Failing CI alone does not make the command fail.
 
+### Status by package
+
+`status --by-package` groups the same pending PRs by the update they propose:
+one row per package, ecosystem and version transition, with its PRs in the four
+buckets above and the distinct repositories counted apart, so three failing PRs
+in one monorepo read `3 in 1 repo`, not three independent failures. Rows with
+failures in the most repositories come first, and each update failing in two or
+more repositories is named below the table. The next command drills into the
+first row, keeping `--owner`.
+
+`status --package NAME` (repeatable; `ecosystem:name` picks one ecosystem, as
+for `drift`) lists each transition of that package as its own block: every PR
+with its bucket, failing checks or hold reason, and each failing check name
+shared by two or more repositories within that transition. A shared check name
+is a clue, not a cause; the view ends with a `pr diagnose` command for its first
+failing PR. Both views derive from the results `status` already fetched; they
+change nothing, and merge policy and reviews are unaffected.
+
+How updates are matched:
+
+- Package, versions and grouping come from Dependabot's commit metadata
+  (`updated-dependencies`), never from PR titles. A missing previous version is
+  shown as `?` and kept apart from transitions with a known one.
+- The ecosystem comes from Dependabot's branch name
+  (`dependabot/npm_and_yarn/...` is `npm`, `github_actions` is `githubactions`,
+  `go_modules` is `golang`, `pip` and `uv` are `pypi`), named as `drift` names
+  them. A branch without that layout, as with a custom separator, gives `?`,
+  kept apart from known ecosystems; a bare `--package` name still finds it.
+- A grouped PR is listed under each package it updates and counted once per
+  update, however many of its commits list it; the drill-down notes that its
+  outcome is shared with its other updates and names the group.
+- A PR whose commits carry no dependency metadata is listed apart as "not
+  grouped", with its title in the drill-down for recognition. A PR with some
+  commits lacking metadata, such as a human fix, stays in its groups and is
+  marked as such.
+
+Repository read errors and warnings stay visible, a failed read still exits 1,
+and its stale decisions are not counted. Both views are text: `--table` and
+`--list` print the same, and `--json`, as well as giving both flags together,
+is a usage error (exit 2); `status --json` remains the full result to script
+against.
+
 Bare `dh` or `deps-handler` prints help and makes no network requests, regardless
 of config availability. On a terminal it appends a one-line pointer to `status`;
 redirected output and explicit `--help` or `help` keep the normal help output.
@@ -525,6 +567,85 @@ errors and 130 when interrupted. Drift alone never fails the command.
 `cached`, `fetched_at`, `packages`, and `renamed_to` or `error` when set;
 each package with `ecosystem`, `name`, `drift`, `newest`, `versions`
 (`version` and `repos`), `repos` and `behind`.
+
+## Dependabot coverage
+
+`deps-handler coverage` answers which parts of the selected repositories no
+Dependabot version-update rule reaches. Repositories are selected as `drift`
+selects them, and nothing is written to GitHub. Coverage means a rule
+applies to a project; it promises neither a PR nor current dependencies.
+
+**Source.** For each repository, coverage reads the default branch's name
+and tree (GraphQL `defaultBranchRef`, then the recursive REST git tree),
+`.github/dependabot.yml` or, failing that, `.github/dependabot.yaml`, and
+the `package.json` and `pnpm-workspace.yaml` of each directory that holds
+another JavaScript project. Four repositories are audited at a time.
+
+**Projects.** A project is an ecosystem in a directory, counted once:
+
+- `npm`: a directory with a `package.json` (`bun` instead when it also
+  holds `bun.lock` or `bun.lockb`);
+- `gomod`: a directory with a `go.mod`;
+- `docker`: a directory with a file whose name holds `Dockerfile` or
+  `Containerfile`, any case, other than a `.dockerignore`;
+- `github-actions`: `/` for workflows in `.github/workflows`, and each
+  directory with an `action.yml` or `action.yaml`.
+
+Files under `node_modules`, `vendor` and `testdata` directories are fixtures
+or installed code and are ignored.
+
+**Workspaces.** A JavaScript project whose nearest enclosing project's
+`workspaces` (a list, or yarn's `{packages: [...]}`) or `pnpm-workspace.yaml`
+`packages` claims it is a workspace member: the root's rule carries its
+updates, so it has no row and is listed under the root's
+`workspace_members`. `*` matches within a path segment, `**` across them,
+and a `!` pattern excludes. A `package.json` no workspace claims is an
+independent project. When a candidate root's definition cannot be read or
+parsed, a project not otherwise covered is `Uncertain`.
+
+**Rules.** An `updates` entry applies to a project when its
+`package-ecosystem` matches and its `directory` is the project's directory,
+or one of its `directories` is or matches it as a pattern (`*`, `**`).
+`directory` takes no patterns, as Dependabot documents. For
+`github-actions`, `/.github/workflows` counts as `/`. A matching rule makes
+the project:
+
+- `Covered`, unless one of the following holds;
+- `Disabled` when it sets `open-pull-requests-limit: 0`, which turns
+  version updates off on purpose;
+- `Uncertain` when its `target-branch` is not the default branch, since
+  only that branch's manifests are then checked.
+
+A project no rule matches is `Missing`, as is every project of a repository
+without a config. A config that is not YAML, lacks `version: 2`, or has an
+entry without an ecosystem or a directory is an audit error, as Dependabot
+would refuse it too.
+
+**Suggestions.** Missing projects get YAML grouped by ecosystem, one
+`directory` or several `directories` with a weekly schedule: entries to add
+under the existing `updates` key, or a complete `version: 2` config to save
+as `.github/dependabot.yml`. `Uncertain` and `Disabled` projects get none.
+
+**Limits.** `exclude-paths`, `groups`, `ignore` and `allow` are not read, so
+a rule that names a directory counts as covering it even if it excludes or
+ignores everything there. Brace patterns are not expanded. A tree GitHub
+truncates (over 100,000 entries) is audited as listed, with a note. Other
+ecosystems (`pip`, `maven`, `cargo`, `docker-compose` and so on) are not
+detected.
+
+**Output and exit status.** The table lists one row per project, ecosystem
+by ecosystem, with a note for anything not plainly covered, then the
+suggested YAML, a summary and any errors as `! repo: reason`. `--list`
+prints `REPOSITORY ECOSYSTEM DIRECTORY COVERAGE` lines and writes errors to
+stderr. `--json` prints `{"repos": [...], "summary": {...}}`: each
+repository with `repo`, `default_branch`, `config` (null when there is
+none), `projects` (`ecosystem`, `directory`, `coverage`, `reason`,
+`workspace_members`), `notes`, `suggestion` (`path`, `append`, `yaml`) and
+`error` when it could not be audited; the summary counts `covered`,
+`missing`, `uncertain`, `disabled` and `errors`. Exits 0 when every
+repository was audited, gaps or not; 1 when one could not be read or its
+config cannot be parsed (the others are still audited); 2 for usage errors
+and 130 when interrupted.
 
 ## Scripting
 
