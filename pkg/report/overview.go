@@ -46,6 +46,7 @@ func Overview(w io.Writer, results []runner.RepoResult, hidden int, next string)
 		line += "; " + plural(failed, "repo") + " failed"
 	}
 	fmt.Fprintln(out, Plain(line))
+	writeLines(out, holdNotes(results))
 	flag := " --open"
 	if total.merge > 0 {
 		flag = " --apply"

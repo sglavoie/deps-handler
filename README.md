@@ -49,6 +49,30 @@ a shared check name is a clue, not a cause; diagnose one: dh pr diagnose acme/ap
 Both views are read-only text, keep `--owner`, and refuse `--json`; see
 [behaviour](docs/behaviour.md#status-by-package) for how updates are matched.
 
+To pause that release everywhere while you investigate, hold it. Its PRs are
+skipped by `status`, dry runs and `--apply`, in every repository and from any
+starting version, grouped PRs included, while other updates keep merging:
+
+```text
+$ dh hold npm:typescript@5.8.0 --for 7d --reason "Breaks typechecking"
+held npm:typescript@5.8.0 until 2026-12-21 09:00: Breaks typechecking
+
+$ dh status --package npm:typescript
+typescript (npm)  5.7.2 → 5.8.0  ·  4 PRs in 4 repos
+  acme/api#42     failing  typecheck, test
+  acme/web#81     failing  typecheck
+  acme/admin#17   held     minor update exceeds limit (patch)
+  acme/worker#23  held     on hold: npm:typescript@5.8.0 until 2026-12-21 09:00 (Breaks typechecking)
+  shared failing check in 2 repos: typecheck
+
+$ dh unhold npm:typescript@5.8.0
+lifted hold on npm:typescript@5.8.0
+```
+
+Holds expire on their own, are local to the machine's state directory, and
+are ignored by the GitHub App and `pr merge`; see
+[dependency holds](docs/behaviour.md#dependency-holds).
+
 Bare `dh` or `deps-handler` prints help, with a pointer to `status` on a terminal.
 It makes no network requests and needs no config. Piped bare output and explicit
 `--help` / `help` print help without the pointer. After `init --discover` writes
@@ -150,6 +174,9 @@ deps-handler pr fix acme/Storefront#123 --agent codex    # edit and commit local
 deps-handler pr fix acme/Storefront#123 --agent codex --push  # publish and verify CI
 deps-handler verdicts              # the agent's cached verdicts
 deps-handler verdicts acme/Storefront --json  # one repo's, with concerns
+deps-handler hold npm:typescript@5.8.0 --for 7d --reason "Breaks typechecking"  # pause one release
+deps-handler holds                 # active holds, with reason and expiry
+deps-handler unhold npm:typescript@5.8.0  # lift a hold now
 ```
 
 Configured repository and owner filters suggest a nearby name when you make
@@ -680,6 +707,9 @@ The `dependabot` command and GitHub App merge a PR only when all of these hold:
 Safe PRs behind their base branch get a rebase request, one at a time per
 target branch. Merges pin the head SHA and recheck repository state after
 each merge; writes run serially and respect rate limits.
+
+A [dependency hold](docs/behaviour.md#dependency-holds) set with `dh hold`
+keeps a release from merging from the CLI however safe it is.
 
 The exact rules, and how each failure, retry, interruption and rate limit
 is reported, are in [How deps-handler behaves](docs/behaviour.md#what-counts-as-safe).

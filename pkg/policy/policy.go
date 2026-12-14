@@ -47,6 +47,9 @@ type Decision struct {
 	// Verdict is the agent's review, for a PR the policy alone would not
 	// merge because of its size.
 	Verdict *Verdict `json:"verdict,omitempty"`
+	// Hold is the hold that keeps a PR that would otherwise merge, rebase,
+	// wait or be reviewed from moving.
+	Hold *Hold `json:"hold,omitempty"`
 	// assessed is true when the PR is Dependabot's own work and its complete
 	// check list was read from its head commit, so it can support diagnosis.
 	assessed bool
@@ -101,6 +104,55 @@ func (v Verdict) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(v))
 }
 
+// Hold keeps every Dependabot PR that updates one package to one version
+// from merging, in any repository and from any version, until it expires.
+type Hold struct {
+	// Ecosystem is the package URL type, as dependabot.BranchEcosystem
+	// gives it, such as npm.
+	Ecosystem string    `json:"ecosystem"`
+	Name      string    `json:"name"`
+	Version   string    `json:"version"`
+	Reason    string    `json:"reason"`
+	Expires   time.Time `json:"expires"`
+}
+
+// String is the hold as dh hold takes it: ecosystem:name@version.
+func (h Hold) String() string { return h.Ecosystem + ":" + h.Name + "@" + h.Version }
+
+// Until is when h expires, in local time to the minute.
+func (h Hold) Until() string { return h.Expires.Local().Format("2006-01-02 15:04") }
+
+// Same reports whether h and o hold the same update, as the package status
+// view identifies one: ecosystem, name without case, and exact version.
+func (h Hold) Same(o Hold) bool {
+	return h.Ecosystem == o.Ecosystem && strings.EqualFold(h.Name, o.Name) && h.Version == o.Version
+}
+
+// heldBy is the first of holds still active at now that a dependency of
+// pr targets, or nil. One held dependency holds a whole grouped PR.
+func heldBy(holds []Hold, pr *github.PullRequest, now time.Time) *Hold {
+	if len(holds) == 0 {
+		return nil
+	}
+	eco := dependabot.BranchEcosystem(pr.HeadRef)
+	var deps []dependabot.Dependency
+	for _, c := range pr.Commits {
+		deps = append(deps, dependabot.ParseCommitMessage(c.Message)...)
+	}
+	for i := range holds {
+		h := &holds[i]
+		if !now.Before(h.Expires) {
+			continue
+		}
+		for _, dep := range deps {
+			if h.Same(Hold{Ecosystem: eco, Name: dep.Name, Version: dep.Version}) {
+				return h
+			}
+		}
+	}
+	return nil
+}
+
 // Judge returns the agent's verdict on a PR whose size the policy does not
 // allow, or nil when the agent has not reviewed it. A nil Judge means agent
 // reviews are off, and such PRs are skipped.
@@ -113,26 +165,51 @@ func approveAll(Decision) *Verdict { return &Verdict{Approved: true} }
 // the authenticated login, used to avoid repeating our own rebase requests.
 // judge supplies agent verdicts and may be nil.
 func Evaluate(repo *github.Repo, p config.Policy, viewer string, judge Judge) []Decision {
-	return EvaluateAfter(repo, p, viewer, judge, nil)
+	return EvaluateAfter(repo, p, viewer, judge, nil, nil)
 }
 
 // EvaluateAfter is Evaluate later in a run that already failed to merge,
 // or to ask to rebase, the PRs in refused: they still read as merges or
 // rebases, but will not move before the next run, so they no longer hold
-// the rebase queue.
-func EvaluateAfter(repo *github.Repo, p config.Policy, viewer string, judge Judge, refused map[int]bool) []Decision {
+// the rebase queue. A PR updating a dependency to a version one of holds
+// names is skipped, with neither review nor rebase, while the hold lasts.
+func EvaluateAfter(repo *github.Repo, p config.Policy, viewer string, judge Judge, refused map[int]bool, holds []Hold) []Decision {
 	out := make([]Decision, 0, len(repo.PullRequests))
 	for i := range repo.PullRequests {
 		pr := &repo.PullRequests[i]
 		if !dependabot.IsLogin(pr.Author) {
 			continue // never touch PRs Dependabot did not open
 		}
-		d := evaluate(repo, pr, p, viewer, judge)
+		var d Decision
+		if h := heldBy(holds, pr, repo.FetchedAt); h != nil {
+			d = hold(repo, pr, p, viewer, *h)
+		} else {
+			d = evaluate(repo, pr, p, viewer, judge)
+		}
 		out = append(out, d)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Number < out[j].Number })
 	queueRebases(out, refused)
 	return out
+}
+
+// hold is the decision on pr while h holds it. A PR that would merge,
+// rebase, wait or be reviewed, as judged without the agent so that no
+// verdict is asked for or used, is skipped for the hold; one the policy
+// skips anyway, as for failing checks, keeps that reason.
+func hold(repo *github.Repo, pr *github.PullRequest, p config.Policy, viewer string, h Hold) Decision {
+	d := evaluate(repo, pr, p, viewer, nil)
+	if d.Action == ActionSkip && !d.heldForSize {
+		return d
+	}
+	// It no longer holds the rebase queue, and is no finding.
+	d.inFlight, d.heldForSize, d.behind, d.needsReview = false, false, false, false
+	d.Action, d.Hold = ActionSkip, &h
+	d.Reason = fmt.Sprintf("on hold: %s until %s", h, h.Until())
+	if h.Reason != "" {
+		d.Reason += " (" + h.Reason + ")"
+	}
+	return d
 }
 
 // queueRebases keeps at most one PR moving towards each base branch at a

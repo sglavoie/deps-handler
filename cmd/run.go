@@ -82,6 +82,9 @@ or with --owner.
 With --open, repositories without open Dependabot PRs are left out of the
 report; ones that could not be processed are still shown.
 
+PRs updating a release "hold" names are skipped, neither reviewed nor
+rebased, until the hold expires or "unhold" lifts it; see "holds".
+
 With --markdown, each repository's section is printed as GitHub Markdown,
 as an issue body would hold it, and no summary follows.
 
@@ -219,6 +222,9 @@ no repository of; and 130 when interrupted.`,
 			}
 			r := runner.New(client, viewer, apply)
 			r.Parallel, r.ReviewParallel = parallel, reviewPar
+			if r.Holds, _, err = loadHolds(holdClock()); err != nil {
+				return err
+			}
 			if agent != nil {
 				release, err := setupReviews(r, cfg, agent, client, maxReviews)
 				if err != nil {
@@ -296,6 +302,9 @@ the same result schema as dependabot --open --json.
 With --owner, only the configured repositories of the named owners are
 shown, leaving out those set to skip: true; the next command keeps the
 same --owner selection.
+
+A PR kept back by a dependency hold (see "holds") counts as held, and each
+such hold is listed with its expiry, reason and PRs.
 
 With --by-package, the same PRs are grouped by the update they propose:
 one row per package and version transition, with its PRs in the four

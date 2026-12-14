@@ -491,6 +491,53 @@ and its stale decisions are not counted. Both views are text: `--table` and
 is a usage error (exit 2); `status --json` remains the full result to script
 against.
 
+### Dependency holds
+
+A hold pauses one release of a package everywhere the CLI runs, while the
+other updates keep moving:
+
+```sh
+dh hold npm:typescript@5.8.0 --for 7d --reason "Breaks typechecking"
+dh holds                                  # active holds, with reason and expiry
+dh status --package npm:typescript        # each PR, held ones with the hold
+dh dependabot --apply                     # merges everything else
+dh unhold npm:typescript@5.8.0            # lift it before it expires
+```
+
+- An update is named `ecosystem:name@version`, by the version it updates
+  **to**, and matches as `status --by-package` identifies updates: the
+  ecosystem from Dependabot's branch name (`npm`, `pypi`, `golang`, ...; the
+  aliases `drift` takes, such as `node` or `go`, work too), the name without
+  case, and the exact version from the commit metadata. The version follows
+  the last `@`, so scoped names work: `npm:@types/node@22.0.0`. A PR whose
+  branch names no ecosystem (`?` in the package views) matches no hold.
+- A hold applies in every configured repository, whatever version a PR
+  updates from. A grouped PR is held whole when any of its updates is. A
+  newer release, such as `5.8.1`, is not held.
+- `--for` takes days (`7d`) or a Go duration (`12h`, `90m`); it must be
+  positive, and `--reason` must not be empty. Holding the same update again
+  replaces its reason and expiry. `unhold` lifts holds at once and exits 1
+  for an update with no active hold. An expired hold is not listed and no
+  longer applies; nothing needs cleaning up.
+- A PR that would otherwise merge, rebase, wait or go to the agent is skipped
+  with `on hold: npm:typescript@5.8.0 until 2026-12-21 09:00 (Breaks
+  typechecking)`. It counts as **held** in `status`, which lists each hold
+  that keeps PRs back with their names; the package views show it as the
+  PR's reason. A PR the policy skips anyway, as for failing checks, keeps
+  that reason and bucket. A held PR is not reviewed, and no verdict, fresh or
+  cached, merges it; it gets no rebase request, does not hold the rebase
+  queue and raises no finding. Dry runs, `status` and `--apply` agree, and
+  the hold still applies when a run evaluates a repository again after a
+  merge.
+- Once a hold expires or is lifted, the next run judges its PRs under the
+  normal policy.
+
+Holds live in `$XDG_STATE_HOME/deps-handler/holds.json`
+(`~/.local/state/deps-handler/holds.json`): only `status` and `dependabot`
+runs that share that state directory see them. A holds file that cannot be
+read stops those runs (exit 1) rather than run without its holds. The GitHub
+App, `pr merge` and `pr handle` ignore holds.
+
 Bare `dh` or `deps-handler` prints help and makes no network requests, regardless
 of config availability. On a terminal it appends a one-line pointer to `status`;
 redirected output and explicit `--help` or `help` keep the normal help output.
@@ -755,7 +802,9 @@ from GitHub, as in [Policy files in the repositories](#policy-files-in-the-repos
 what Dependabot did not record, and `update_type`: `patch`, `minor`,
 `major`, or `unknown` when it recorded no semver bump), `failed_checks`, and a
 `verdict` with `approved`, `summary`, `concerns` and `error` when the agent
-reviewed it), `findings` (`kind`, `summary`, `prs`, `details`,
+reviewed it, and a `hold` with `ecosystem`, `name`, `version`, `reason` and
+`expires` when a [dependency hold](#dependency-holds) keeps it back),
+`findings` (`kind`, `summary`, `prs`, `details`,
 `suggestions`), `events` (the writes made:
 `merged`, `merge-failed`, `rebase-requested`, `rebase-failed`, each with the
 PR's `url` and `grade`), `merge_method` (the one merges use; it and
@@ -799,6 +848,9 @@ empty `model` for the agent's default.
 `deps-handler verdicts --json` prints `{"verdicts": [...]}`: each verdict's
 `update` (its cache key), `verdict` (`approved` or `rejected`),
 `approved`, `agent`, `head_oid` (the reviewed commit), `reviewed_at`, `expires`, `summary` and `concerns`.
+
+`deps-handler holds --json` prints `{"holds": [...]}`: each active hold's
+`ecosystem`, `name`, `version`, `reason` and `expires`.
 
 `dependabot --markdown` prints each repository's section as GitHub Markdown, as
 an issue body or a GitHub Actions job summary would hold it: a heading,

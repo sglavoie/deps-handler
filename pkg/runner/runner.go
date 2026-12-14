@@ -138,6 +138,9 @@ type Runner struct {
 	Reviewer review.Reviewer
 	// AgentName is recorded with each cached verdict.
 	AgentName string
+	// Holds keep the PRs of the updates they name from moving in every
+	// repository; see policy.Hold.
+	Holds []policy.Hold
 	// Verdicts keeps verdicts between runs; nil keeps them for this run.
 	Verdicts *review.Cache
 	// verdictsMu keeps storing a verdict and asking Verdicts whether that
@@ -504,7 +507,7 @@ func (r *Runner) RunRepoWithSetup(ctx context.Context, rc config.Repo, setup fun
 		for _, ev := range res.Events {
 			refused[ev.Number] = refused[ev.Number] || ev.Kind == EventMergeFailed || ev.Kind == EventRebaseFailed
 		}
-		decisions := policy.EvaluateAfter(repo, rc.Policy, r.Viewer, judge, refused)
+		decisions := policy.EvaluateAfter(repo, rc.Policy, r.Viewer, judge, refused, r.Holds)
 		res.Decisions = decisions
 		res.Findings = policy.Diagnose(repo, rc.Policy, decisions)
 		if apply {

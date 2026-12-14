@@ -37,39 +37,6 @@ type packagePR struct {
 	incomplete bool
 }
 
-// dependabotEcosystems maps the directory Dependabot names in its branches,
-// as in dependabot/npm_and_yarn/typescript-5.8.0, to the package URL type
-// drift uses. Directories not listed are kept as given.
-var dependabotEcosystems = map[string]string{
-	"npm_and_yarn":   "npm",
-	"bun":            "npm",
-	"github_actions": "githubactions",
-	"go_modules":     "golang",
-	"pip":            "pypi",
-	"uv":             "pypi",
-	"bundler":        "gem",
-	"gradle":         "maven",
-	"docker_compose": "docker",
-}
-
-// branchEcosystem is the ecosystem a Dependabot head branch names, or ""
-// when the branch does not follow the default dependabot/<ecosystem>/
-// layout, as with a custom separator.
-func branchEcosystem(ref string) string {
-	rest, ok := strings.CutPrefix(ref, "dependabot/")
-	if !ok {
-		return ""
-	}
-	dir, _, ok := strings.Cut(rest, "/")
-	if !ok || dir == "" {
-		return ""
-	}
-	if eco, ok := dependabotEcosystems[dir]; ok {
-		return eco
-	}
-	return strings.ToLower(dir)
-}
-
 // groupByPackage sorts the pending PRs of the repositories read into the
 // updates they propose, the most widely failing first. A PR counts once per
 // update, however often its commits list it; a PR without dependency
@@ -85,7 +52,7 @@ func groupByPackage(results []runner.RepoResult) (updates []*packageUpdate, uncl
 			p := packagePR{repo: r.Repo, d: d, category: overviewCategory(r, d)}
 			eco := ""
 			if d.PR != nil {
-				eco = branchEcosystem(d.PR.HeadRef)
+				eco = dependabot.BranchEcosystem(d.PR.HeadRef)
 				for _, c := range d.PR.Commits {
 					p.incomplete = p.incomplete || len(dependabot.ParseCommitMessage(c.Message)) == 0
 				}
@@ -228,6 +195,7 @@ func PackageOverview(w io.Writer, results []runner.RepoResult, next func(pkg str
 			lines = append(lines, fmt.Sprintf("failing in %d repos: %s %s", n, u.selector(), u.transition()))
 		}
 	}
+	lines = append(lines, holdNotes(results)...)
 	lines = append(lines, uncertaintyNotes(updates)...)
 	for _, p := range unclassified {
 		lines = append(lines, fmt.Sprintf("not grouped: %s#%d has no dependency metadata (%s)", p.repo, p.d.Number, p.category))
@@ -328,6 +296,33 @@ func PackageDetail(w io.Writer, results []runner.RepoResult, packages []string, 
 	}
 	writeLines(out, lines)
 	return out.err
+}
+
+// holdNotes names each hold that keeps pending PRs of results from moving,
+// with its expiry, its reason and those PRs.
+func holdNotes(results []runner.RepoResult) []string {
+	var holds []string
+	prs := map[string][]string{}
+	for _, r := range results {
+		if r.Error != "" {
+			continue
+		}
+		for _, d := range pending(r) {
+			if d.Hold == nil {
+				continue
+			}
+			h := fmt.Sprintf("on hold: %s until %s (%s)", d.Hold, d.Hold.Until(), d.Hold.Reason)
+			if prs[h] == nil {
+				holds = append(holds, h)
+			}
+			prs[h] = append(prs[h], fmt.Sprintf("%s#%d", r.Repo, d.Number))
+		}
+	}
+	lines := make([]string, 0, len(holds))
+	for _, h := range holds {
+		lines = append(lines, h+": "+strings.Join(prs[h], ", "))
+	}
+	return lines
 }
 
 // uncertaintyNotes explains the "?" the views show.

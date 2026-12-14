@@ -153,3 +153,36 @@ func IsCommitAuthor(login, name, email string) bool {
 	}
 	return strings.EqualFold(email, Email)
 }
+
+// dependabotEcosystems maps the directory Dependabot names in its branches,
+// as in dependabot/npm_and_yarn/typescript-5.8.0, to the package URL type
+// drift uses. Directories not listed are kept as given.
+var dependabotEcosystems = map[string]string{
+	"npm_and_yarn":   "npm",
+	"bun":            "npm",
+	"github_actions": "githubactions",
+	"go_modules":     "golang",
+	"pip":            "pypi",
+	"uv":             "pypi",
+	"bundler":        "gem",
+	"gradle":         "maven",
+	"docker_compose": "docker",
+}
+
+// BranchEcosystem is the ecosystem a Dependabot head branch names, or ""
+// when the branch does not follow the default dependabot/<ecosystem>/
+// layout, as with a custom separator.
+func BranchEcosystem(ref string) string {
+	rest, ok := strings.CutPrefix(ref, "dependabot/")
+	if !ok {
+		return ""
+	}
+	dir, _, ok := strings.Cut(rest, "/")
+	if !ok || dir == "" {
+		return ""
+	}
+	if eco, ok := dependabotEcosystems[dir]; ok {
+		return eco
+	}
+	return strings.ToLower(dir)
+}

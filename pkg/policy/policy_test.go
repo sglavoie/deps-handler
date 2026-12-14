@@ -740,12 +740,12 @@ func TestEvaluateQueuesRebases(t *testing.T) {
 		t.Errorf("merge pending:\n got %s\nwant %s", got, want)
 	}
 
-	ds = EvaluateAfter(testutil.Repo(testutil.PR(1), behind(2)), defaultPolicy, "me", nil, map[int]bool{1: true})
+	ds = EvaluateAfter(testutil.Repo(testutil.PR(1), behind(2)), defaultPolicy, "me", nil, map[int]bool{1: true}, nil)
 	if got, want := actions(ds), "merge checks green, within policy; rebase behind base branch"; got != want {
 		t.Errorf("merge refused:\n got %s\nwant %s", got, want)
 	}
 
-	ds = EvaluateAfter(testutil.Repo(behind(1), behind(2)), defaultPolicy, "me", nil, map[int]bool{1: true})
+	ds = EvaluateAfter(testutil.Repo(behind(1), behind(2)), defaultPolicy, "me", nil, map[int]bool{1: true}, nil)
 	if got, want := actions(ds), "rebase behind base branch; rebase behind base branch"; got != want {
 		t.Errorf("rebase refused:\n got %s\nwant %s", got, want)
 	}
@@ -857,7 +857,7 @@ func TestRefusedPRCannotHoldRebaseQueueWhileWaiting(t *testing.T) {
 			if ds := Evaluate(repo, defaultPolicy, "me", nil); ds[1].Action != ActionWait {
 				t.Fatalf("eligible PR must hold the queue: %+v", ds)
 			}
-			ds := EvaluateAfter(repo, defaultPolicy, "me", nil, map[int]bool{1: true})
+			ds := EvaluateAfter(repo, defaultPolicy, "me", nil, map[int]bool{1: true}, nil)
 			if ds[0].Action != ActionWait || ds[1].Action != ActionRebase {
 				t.Fatalf("a PR whose write failed must release the queue even while waiting: %+v", ds)
 			}
