@@ -59,3 +59,46 @@ func TestHeldUpdateIsNeitherReviewedNorMergedWhileOthersMerge(t *testing.T) {
 		t.Fatalf("after unhold: merges %v, comments %v, result %+v", c.merges, c.comments, res)
 	}
 }
+
+func TestTargetedRunLeavesOtherUpdatesAlone(t *testing.T) {
+	major := npmPR(1, "typescript", "4.9.5", "5.8.0", "major")
+	other := npmPR(2, "react", "18.3.1", "19.0.0", "major")
+	behind := npmPR(3, "eslint", "9.1.0", "9.2.0", "minor")
+	behind.MergeState = "BEHIND"
+	c := &fakeClient{repo: testutil.Repo(major, other, behind)}
+	rv := &fakeReviewer{verdicts: map[int]policy.Verdict{1: {Approved: true}, 2: {Approved: true}}}
+	r := reviewRunner(c, rv, true)
+	// One review in the whole run: react must not take it.
+	r.MaxReviews = 1
+	r.Target = &policy.Hold{Ecosystem: "npm", Name: "TypeScript", Version: "5.8.0"}
+
+	res := r.RunRepo(context.Background(), repoCfg)
+	if res.Failed() || !slices.Equal(c.merges, []int{1}) || !slices.Equal(rv.calls, []int{1}) || len(c.comments[2]) != 0 || len(c.comments[3]) != 0 {
+		t.Fatalf("merges %v, reviews %v, comments %v, result %+v", c.merges, rv.calls, c.comments, res)
+	}
+	if res.Target != "npm:TypeScript@5.8.0" || slices.ContainsFunc(res.Decisions, func(d policy.Decision) bool { return d.Number != 1 }) {
+		t.Errorf("target %q, decisions %+v", res.Target, res.Decisions)
+	}
+}
+
+func TestTargetsNeedsEveryUpdateToMatch(t *testing.T) {
+	h := policy.Hold{Ecosystem: "npm", Name: "@types/node", Version: "22.0.0"}
+	// Dependabot quotes a scoped name, which YAML would otherwise refuse.
+	types := npmPR(1, `"@types/node"`, "20.1.0", "22.0.0", "major")
+	grouped := types
+	grouped.Commits = append(grouped.Commits, npmPR(2, "eslint", "9.1.0", "9.2.0", "minor").Commits...)
+	unread := npmPR(3, "x", "1", "2", "major")
+	unread.Commits[0].Message = "Bump @types/node to 22.0.0"
+	other := types
+	other.HeadRef = "dependabot/pip/types-node-22.0.0"
+	noBranch := types
+	noBranch.HeadRef = "types-node"
+	for _, c := range []struct {
+		pr   github.PullRequest
+		want bool
+	}{{types, true}, {grouped, false}, {unread, false}, {other, false}, {noBranch, false}} {
+		if got := h.Targets(&c.pr); got != c.want {
+			t.Errorf("%s %q: %v, want %v", c.pr.HeadRef, c.pr.Commits[0].Message, got, c.want)
+		}
+	}
+}

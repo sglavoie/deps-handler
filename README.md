@@ -73,6 +73,17 @@ Holds expire on their own, are local to the machine's state directory, and
 are ignored by the GitHub App and `pr merge`; see
 [dependency holds](docs/behaviour.md#dependency-holds).
 
+Once you're happy with the release, preview and merge it alone. Only PRs whose
+every update is that exact release are touched; the others get no review,
+comment, rebase or merge, and holds still apply:
+
+```text
+$ dh dependabot --package npm:typescript@5.8.0
+$ dh dependabot --package npm:typescript@5.8.0 --apply
+```
+
+See [targeted merges](docs/behaviour.md#targeted-merges).
+
 Bare `dh` or `deps-handler` prints help, with a pointer to `status` on a terminal.
 It makes no network requests and needs no config. Piped bare output and explicit
 `--help` / `help` print help without the pointer. After `init --discover` writes
@@ -177,6 +188,7 @@ deps-handler verdicts acme/Storefront --json  # one repo's, with concerns
 deps-handler hold npm:typescript@5.8.0 --for 7d --reason "Breaks typechecking"  # pause one release
 deps-handler holds                 # active holds, with reason and expiry
 deps-handler unhold npm:typescript@5.8.0  # lift a hold now
+deps-handler dependabot --package npm:typescript@5.8.0 --apply  # merge one release only
 ```
 
 Configured repository and owner filters suggest a nearby name when you make

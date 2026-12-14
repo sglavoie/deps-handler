@@ -153,6 +153,29 @@ func heldBy(holds []Hold, pr *github.PullRequest, now time.Time) *Hold {
 	return nil
 }
 
+// Targets reports whether every update pr proposes is the release h names,
+// as dh dependabot --package selects PRs. Unlike a hold, a grouped PR
+// qualifies only when all its updates match, and a PR whose ecosystem or
+// updates cannot be read never does.
+func (h Hold) Targets(pr *github.PullRequest) bool {
+	eco := dependabot.BranchEcosystem(pr.HeadRef)
+	if eco == "" || len(pr.Commits) == 0 {
+		return false
+	}
+	for _, c := range pr.Commits {
+		deps := dependabot.ParseCommitMessage(c.Message)
+		if len(deps) == 0 {
+			return false
+		}
+		for _, dep := range deps {
+			if !h.Same(Hold{Ecosystem: eco, Name: dep.Name, Version: dep.Version}) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Judge returns the agent's verdict on a PR whose size the policy does not
 // allow, or nil when the agent has not reviewed it. A nil Judge means agent
 // reviews are off, and such PRs are skipped.

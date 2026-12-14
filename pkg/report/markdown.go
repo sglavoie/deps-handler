@@ -41,7 +41,11 @@ func markdown(w io.Writer, apply bool, res runner.RepoResult) {
 	} else {
 		decisions = pending(res)
 		if len(res.Decisions) == 0 && len(res.Events) == 0 && len(res.Findings) == 0 {
-			fmt.Fprint(w, "No open Dependabot PRs.\n\n")
+			if res.Target != "" {
+				fmt.Fprintf(w, "No open Dependabot PRs update only %s.\n\n", mdText(res.Target))
+			} else {
+				fmt.Fprint(w, "No open Dependabot PRs.\n\n")
+			}
 		}
 	}
 

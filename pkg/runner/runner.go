@@ -63,6 +63,9 @@ type RepoResult struct {
 	// that could not be cached.
 	Warnings []string `json:"warnings"`
 	Error    string   `json:"error,omitempty"`
+	// Target is the release the run was limited to, as Runner.Target
+	// names it, or empty when every PR was read.
+	Target string `json:"target,omitempty"`
 }
 
 // MarshalJSON writes every list, empty ones as [] rather than null, those
@@ -141,6 +144,10 @@ type Runner struct {
 	// Holds keep the PRs of the updates they name from moving in every
 	// repository; see policy.Hold.
 	Holds []policy.Hold
+	// Target, when set, limits every read of a repository to the PRs that
+	// update to that one release alone; see policy.Hold.Targets. The others
+	// are never evaluated, reviewed, commented on, rebased or merged.
+	Target *policy.Hold
 	// Verdicts keeps verdicts between runs; nil keeps them for this run.
 	Verdicts *review.Cache
 	// verdictsMu keeps storing a verdict and asking Verdicts whether that
@@ -348,6 +355,9 @@ func (r *Runner) RunRepoWithSetup(ctx context.Context, rc config.Repo, setup fun
 		Decisions:   []policy.Decision{},
 		Findings:    []policy.Finding{},
 		Events:      []Event{},
+	}
+	if r.Target != nil {
+		res.Target = r.Target.String()
 	}
 	if err != nil {
 		// Without the policy the repository asks for, nothing is judged.
@@ -764,9 +774,23 @@ func (r *Runner) orgFile(ctx context.Context, owner string) ([]byte, error) {
 // fetch reads the repository, once more when GitHub fails in a way that
 // may pass.
 func (r *Runner) fetch(ctx context.Context, rc config.Repo) (*github.Repo, error) {
-	return github.Again(ctx, r.PollInterval, r.sleep, func() (*github.Repo, error) {
+	repo, err := github.Again(ctx, r.PollInterval, r.sleep, func() (*github.Repo, error) {
 		return r.Client.FetchRepo(ctx, rc.Owner, rc.Name)
 	})
+	if err != nil || r.Target == nil {
+		return repo, err
+	}
+	// shortcut: an unrelated PR already moving no longer holds the rebase
+	// queue for the target's; pass it to queueRebases if that costs CI.
+	// A copy: the client may hand out the repository it keeps.
+	scoped := *repo
+	scoped.PullRequests = nil
+	for _, pr := range repo.PullRequests {
+		if r.Target.Targets(&pr) {
+			scoped.PullRequests = append(scoped.PullRequests, pr)
+		}
+	}
+	return &scoped, nil
 }
 
 // approval notes that the agent approved d, for the event acting on it.

@@ -119,7 +119,7 @@ func repoBodyView(w io.Writer, apply bool, res runner.RepoResult, s style, borde
 	} else {
 		decisions = pending(res)
 		if len(res.Decisions) == 0 && len(res.Events) == 0 && len(res.Findings) == 0 {
-			fmt.Fprintln(w, "  "+s.paint(dim, "no open Dependabot PRs"))
+			fmt.Fprintln(w, "  "+s.paint(dim, noPRs(res)))
 		}
 	}
 
@@ -525,3 +525,12 @@ func compactTitle(title string, deps []dependabot.Dependency) string {
 }
 
 var findingPR = regexp.MustCompile(`#[0-9]+\b`)
+
+// noPRs says a repository has nothing to show, and, in a run limited to one
+// release, that its other PRs were not read.
+func noPRs(res runner.RepoResult) string {
+	if res.Target != "" {
+		return "no open Dependabot PRs update only " + Plain(res.Target)
+	}
+	return "no open Dependabot PRs"
+}

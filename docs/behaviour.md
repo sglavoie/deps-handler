@@ -538,6 +538,40 @@ runs that share that state directory see them. A holds file that cannot be
 read stops those runs (exit 1) rather than run without its holds. The GitHub
 App, `pr merge` and `pr handle` ignore holds.
 
+### Targeted merges
+
+Once a release looks good, `dependabot --package` previews and applies it
+alone, across the selected repositories:
+
+```sh
+dh status --package npm:typescript                # investigate the release
+dh dependabot --package npm:typescript@5.8.0          # preview its merges
+dh dependabot --package npm:typescript@5.8.0 --apply  # merge only those
+```
+
+- The release is named as `hold` names it, `ecosystem:name@version`, and
+  matched the same way: ecosystem aliases, the name without case, scoped
+  names such as `npm:@types/node@22.0.0`, and the exact version updated
+  **to**, from any starting version. A newer release, such as `5.8.1`, is
+  not matched. A malformed selector, or more than one `--package`, is a
+  usage error (exit 2).
+- Unlike a hold, a grouped PR qualifies only when **every** update it
+  proposes is that release: TypeScript grouped with ESLint is left out. A
+  PR with a commit Dependabot's metadata does not describe, or whose branch
+  names no ecosystem, is left out too, never matched by its title.
+- Every read of a repository, the first and each one after a merge, keeps
+  only the matching PRs, within `--repo`, `--owner` and
+  `--include-skipped`. The others are not evaluated or reported: they get no
+  review, use none of `--max-reviews`, and get no comment, rebase request
+  or merge. A repository with none says `no open Dependabot PRs update only
+  npm:typescript@5.8.0`.
+- Matching PRs meet the usual checks, policy, holds and agent reviews: a
+  held release stays held. A dry run says that only the release's PRs were
+  considered and that `--apply` acts on those alone; follow-up commands
+  keep `--package`, and `--json` results carry it as `target`.
+- Without `--package`, runs are unchanged. `status --package` keeps its
+  own broader lookup (`typescript`, `npm:typescript`, repeatable).
+
 Bare `dh` or `deps-handler` prints help and makes no network requests, regardless
 of config availability. On a terminal it appends a one-line pointer to `status`;
 redirected output and explicit `--help` or `help` keep the normal help output.
@@ -804,6 +838,8 @@ what Dependabot did not record, and `update_type`: `patch`, `minor`,
 `verdict` with `approved`, `summary`, `concerns` and `error` when the agent
 reviewed it, and a `hold` with `ecosystem`, `name`, `version`, `reason` and
 `expires` when a [dependency hold](#dependency-holds) keeps it back),
+`target` (the `--package` release, when a [targeted
+merge](#targeted-merges) limited the run),
 `findings` (`kind`, `summary`, `prs`, `details`,
 `suggestions`), `events` (the writes made:
 `merged`, `merge-failed`, `rebase-requested`, `rebase-failed`, each with the

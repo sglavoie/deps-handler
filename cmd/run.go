@@ -16,6 +16,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/auth"
 	"github.com/sglavoie/deps-handler/pkg/config"
 	"github.com/sglavoie/deps-handler/pkg/github"
+	"github.com/sglavoie/deps-handler/pkg/policy"
 	"github.com/sglavoie/deps-handler/pkg/report"
 	"github.com/sglavoie/deps-handler/pkg/review"
 	"github.com/sglavoie/deps-handler/pkg/runner"
@@ -44,14 +45,16 @@ func newDependabotView(compact bool) *cobra.Command {
 		open       bool
 		byPackage  bool
 		packages   []string
+		targets    []string
+		target     *policy.Hold
 		parallel   = runner.DefaultParallel
 		reviewPar  = runner.DefaultReviewParallel
 	)
 	c := &cobra.Command{
 		Example: `  deps-handler dependabot
   deps-handler dependabot --apply
-  deps-handler dependabot -r Storefront --json
-  deps-handler dependabot --review --apply`,
+  deps-handler dependabot --review --apply
+  deps-handler dependabot --package npm:typescript@5.8.0 --apply`,
 		Use:   "dependabot",
 		Short: "Evaluate Dependabot PRs and, with --apply, merge the safe ones",
 		Long: `Evaluate every open Dependabot PR in the configured repositories.
@@ -78,6 +81,16 @@ of the named owners; given both, --repo names repositories of those
 owners. --owner leaves out repositories set to skip: true, which --repo
 runs when named. --include-skipped runs those as well, alone
 or with --owner.
+
+With --package ECOSYSTEM:NAME@VERSION, only the PRs that update to that
+one release are handled, as "hold" names it: from any version, with
+ecosystem aliases and scoped names such as npm:@types/node@22.0.0, and
+not a later version such as 5.8.1. A grouped PR qualifies only when every
+update it proposes is that release, and a PR whose updates or ecosystem
+Dependabot's metadata and branch name do not give is left out. The other
+PRs are never read into the run: nothing reviews, comments on, rebases or
+merges them, and they use none of --max-reviews. Matching PRs still meet
+the policy, holds and agent reviews as usual. One release per run.
 
 With --open, repositories without open Dependabot PRs are left out of the
 report; ones that could not be processed are still shown.
@@ -129,7 +142,17 @@ no repository of; and 130 when interrupted.`,
 			if err := checkSelection(cmd, repos, owners); err != nil {
 				return err
 			}
-			if cmd.Flags().Changed("package") {
+			if !compact && cmd.Flags().Changed("package") {
+				if len(targets) != 1 {
+					return usageError{errors.New("--package takes one release per run")}
+				}
+				h, err := parseHoldSpec(targets[0])
+				if err != nil {
+					return usageError{fmt.Errorf("--package: %w", err)}
+				}
+				target = &h
+			}
+			if compact && cmd.Flags().Changed("package") {
 				if len(packages) == 0 || gaveEmpty(cmd, "package") {
 					return usageError{errors.New("--package needs a package name")}
 				}
@@ -222,6 +245,7 @@ no repository of; and 130 when interrupted.`,
 			}
 			r := runner.New(client, viewer, apply)
 			r.Parallel, r.ReviewParallel = parallel, reviewPar
+			r.Target = target
 			if r.Holds, _, err = loadHolds(holdClock()); err != nil {
 				return err
 			}
@@ -247,6 +271,9 @@ no repository of; and 130 when interrupted.`,
 				shown = slices.DeleteFunc(slices.Clone(results), func(r runner.RepoResult) bool { return !report.HasPRs(r) })
 			}
 			next := withRepoSelection(command("dependabot"), repos, owners, allRepos)
+			if target != nil {
+				next += " --package " + shellQuote(target.String())
+			}
 			switch {
 			case format == "json":
 				if err := report.JSON(out, apply, shown); err != nil {
@@ -271,6 +298,15 @@ no repository of; and 130 when interrupted.`,
 					return err
 				}
 			case !markdown:
+				if target != nil {
+					scope := fmt.Sprintf("only PRs updating every dependency to %s were considered", report.Plain(target.String()))
+					if !apply {
+						scope += "; --apply acts on these alone"
+					}
+					if _, err := fmt.Fprintln(out, scope); err != nil {
+						return err
+					}
+				}
 				var elapsed []time.Duration
 				if format != "list" {
 					elapsed = []time.Duration{time.Since(started)}
@@ -342,6 +378,7 @@ no repository of or another command line mistake.`
 	c.Flags().BoolVar(&reviews, "review", false, "let an AI agent judge updates over max_update_type and of unknown size")
 	c.Flags().BoolVar(&allowMajor, "allow-major", false, "let an AI agent approve major updates (implies --review; --apply merges approved PRs)")
 	c.Flags().StringVar(&agentName, "agent", "", "agent to review with: "+config.AgentList()+" (default from config; implies --review)")
+	c.Flags().StringArrayVarP(&targets, "package", "p", nil, "only handle PRs whose every update is exactly `ECOSYSTEM:NAME@VERSION`")
 	c.Flags().BoolVar(&open, "open", false, "only report repos with open Dependabot PRs")
 	c.Flags().IntVar(&maxReviews, "max-reviews", 10, "most agent reviews in one run (0 for no limit)")
 	c.Flags().IntVar(&parallel, "parallel", runner.DefaultParallel, "most repositories processed at once")
