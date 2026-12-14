@@ -67,8 +67,9 @@ With --package, only the named packages are shown, aligned or not, with
 the version each repository uses. Give a bare name, or ecosystem:name to
 pick one ecosystem, such as npm:react or go:golang.org/x/net.
 
-With --repo and --owner, only the named repositories and the repositories
-of the named owners are compared, as dependabot selects them.
+With --repo, only the named repositories are compared, and with --owner
+only those of the named owners; given both, --repo names repositories
+of those owners. Dependabot selects them the same way.
 
 Exits 1 if a repository's dependencies could not be read (the others are
 still compared), 2 when the command line is wrong, and 130 when interrupted.`,

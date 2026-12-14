@@ -73,9 +73,10 @@ agents run at once. --allow-major is an explicit way to request this review
 path for major updates; it never bypasses agent approval, agent_review: false,
 or the other merge checks.
 
-With --repo and --owner, only the named repositories and the repositories
-of the named owners run; --owner leaves out repositories set to skip: true,
-which --repo runs when named. --include-skipped runs those as well, alone
+With --repo, only the named repositories run, and with --owner only those
+of the named owners; given both, --repo names repositories of those
+owners. --owner leaves out repositories set to skip: true, which --repo
+runs when named. --include-skipped runs those as well, alone
 or with --owner.
 
 With --open, repositories without open Dependabot PRs are left out of the

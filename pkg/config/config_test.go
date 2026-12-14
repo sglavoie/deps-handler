@@ -213,11 +213,19 @@ func TestFilterOwner(t *testing.T) {
 	if err != nil || len(got) != 2 || got[0].Name != "one" || got[1].Name != "four" {
 		t.Fatalf("Filter(owner acme) = %v, %v; want acme/one and Acme/four, skipping acme/three", got, err)
 	}
-	// Repos and owners add up, in config order; a skipped repo named by
-	// --repo still runs.
-	got, err = cfg.Filter([]string{"three", "acme/one"}, []string{"other"}, false)
-	if err != nil || len(got) != 3 || got[0].Name != "one" || got[1].Name != "two" || got[2].Name != "three" {
-		t.Fatalf("Filter(three, acme/one; other) = %v, %v", got, err)
+	// Repos and owners must both match, in config order; a skipped repo
+	// named by --repo still runs.
+	got, err = cfg.Filter([]string{"three", "acme/one"}, []string{"acme"}, false)
+	if err != nil || len(got) != 2 || got[0].Name != "one" || got[1].Name != "three" {
+		t.Fatalf("Filter(three, acme/one; acme) = %v, %v", got, err)
+	}
+	if _, err := cfg.Filter([]string{"acme/one"}, []string{"other"}, false); err == nil || err.Error() != "repo acme/one is outside --owner other" {
+		t.Fatalf("Filter(acme/one; other) err = %v", err)
+	}
+	// A bare name shared across owners resolves within --owner.
+	cfg2, _ := Parse([]byte("repos: [acme/api, other/api]"))
+	if got, err := cfg2.Filter([]string{"api"}, []string{"other"}, false); err != nil || len(got) != 1 || got[0].FullName() != "other/api" {
+		t.Fatalf("Filter(api; other) = %v, %v", got, err)
 	}
 	if _, err := cfg.Filter(nil, []string{"nobody"}, false); err == nil || err.Error() != `owner "nobody" has no repo in the config` {
 		t.Fatalf("Filter(owner nobody) err = %v", err)

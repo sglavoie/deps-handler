@@ -24,8 +24,9 @@ func newReposCmd() *cobra.Command {
 		Long: `List the configured repositories, skipped ones included, with the policy
 each one runs under, and the agent --review uses.
 
-With --repo and --owner, only the named repositories and the repositories
-of the named owners are listed, as run selects them.
+With --repo, only the named repositories are listed, and with --owner
+only those of the named owners; given both, --repo names repositories
+of those owners. Run selects them the same way.
 
 The policy shown is the config's alone: run also reads each repository's
 .github/deps-handler.yml and deps-handler.yml in its owner's .github

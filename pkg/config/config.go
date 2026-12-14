@@ -674,33 +674,47 @@ func expandHome(field, path string) (string, error) {
 }
 
 // Filter keeps the repos named in only (case-insensitive owner/name or
-// bare name, around which spaces are ignored), including skipped ones, and
-// the repos of the owners in owners (case-insensitive) not marked skip,
-// each once and in config order. With neither, it keeps every repo not
-// marked skip. With includeSkipped, repos marked skip are kept as the
-// others are. A bare name shared by repos of several owners is an error
-// rather than a pick of them all, as is an owner no repo has.
+// bare name, around which spaces are ignored), including skipped ones, or
+// else the repos of the owners in owners (case-insensitive) not marked
+// skip, each once and in config order. With both, only and owners must
+// both match: a bare name is looked up within the owners, and a repo of
+// another owner is an error. With neither, it keeps every repo not marked
+// skip. With includeSkipped, repos marked skip are kept as the others are.
+// A bare name shared by repos of several owners is an error rather than a
+// pick of them all, as is an owner no repo has.
 func (c *Config) Filter(only, owners []string, includeSkipped bool) ([]Repo, error) {
-	if len(only) == 0 && len(owners) == 0 {
-		var out []Repo
-		for _, r := range c.Repos {
-			if includeSkipped || !r.Skip {
-				out = append(out, r)
+	ofOwners := func(r Repo) bool {
+		for _, o := range owners {
+			if strings.EqualFold(r.Owner, strings.TrimSpace(o)) {
+				return true
 			}
 		}
-		return out, nil
+		return len(owners) == 0
+	}
+	for _, owner := range owners {
+		if !slices.ContainsFunc(c.Repos, func(r Repo) bool { return strings.EqualFold(r.Owner, strings.TrimSpace(owner)) }) {
+			return nil, &SelectionError{Kind: "owner", Name: owner}
+		}
 	}
 	picked := make([]bool, len(c.Repos))
 	for _, want := range only {
 		w := strings.ToLower(strings.TrimSpace(want))
 		var matches []int
+		outside := false
 		for i, r := range c.Repos {
 			if strings.ToLower(r.FullName()) == w || strings.ToLower(r.Name) == w {
-				matches = append(matches, i)
+				if ofOwners(r) {
+					matches = append(matches, i)
+				} else {
+					outside = true
+				}
 			}
 		}
 		switch len(matches) {
 		case 0:
+			if outside {
+				return nil, fmt.Errorf("repo %s is outside --owner %s", want, strings.Join(owners, ", "))
+			}
 			return nil, &SelectionError{Kind: "repo", Name: want}
 		case 1:
 		default:
@@ -713,22 +727,9 @@ func (c *Config) Filter(only, owners []string, includeSkipped bool) ([]Repo, err
 		}
 		picked[matches[0]] = true
 	}
-	for _, owner := range owners {
-		o := strings.TrimSpace(owner)
-		found := false
-		for i, r := range c.Repos {
-			if strings.EqualFold(r.Owner, o) {
-				found = true
-				picked[i] = picked[i] || includeSkipped || !r.Skip
-			}
-		}
-		if !found {
-			return nil, &SelectionError{Kind: "owner", Name: owner}
-		}
-	}
 	var out []Repo
 	for i, r := range c.Repos {
-		if picked[i] {
+		if picked[i] || len(only) == 0 && ofOwners(r) && (includeSkipped || !r.Skip) {
 			out = append(out, r)
 		}
 	}

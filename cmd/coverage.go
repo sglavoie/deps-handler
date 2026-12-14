@@ -61,8 +61,9 @@ config for a repository without one. Nothing is written to GitHub.
 Coverage means a rule applies, not that a PR will be opened or that the
 dependencies are current.
 
-With --repo and --owner, only the named repositories and the repositories
-of the named owners are audited, as dependabot selects them.
+With --repo, only the named repositories are audited, and with --owner
+only those of the named owners; given both, --repo names repositories
+of those owners. Dependabot selects them the same way.
 
 Exits 0 when every repository was audited, gaps or not; 1 if a repository
 could not be read or its config cannot be parsed (the others are still
