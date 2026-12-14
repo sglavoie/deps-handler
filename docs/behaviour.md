@@ -334,8 +334,10 @@ token, so they cannot fake their own end. It says the same of files in the
 checkout that come from the dependency, such as vendored code and
 lockfiles.
 
-In apply mode, deps-handler posts the verdict's reviewer, summary and
-concerns (including breaking changes) on the PR before acting on it.
+Posting reviews is opt-in: `--post-review` for the CLI,
+`DMC_REVIEW_COMMENTS=true` for the App. With it, in apply mode,
+deps-handler posts the verdict's reviewer, summary and concerns
+(including breaking changes) on the PR before acting on it.
 Approvals say merging still depends on policy checks; rejections explain
 why the PR is left for a human. A failed review posts its error instead.
 This applies to cached verdicts too, including those produced by a dry
@@ -571,6 +573,44 @@ dh dependabot --package npm:typescript@5.8.0 --apply  # merge only those
   keep `--package`, and `--json` results carry it as `target`.
 - Without `--package`, runs are unchanged. `status --package` keeps its
   own broader lookup (`typescript`, `npm:typescript`, repeatable).
+
+### Canary rollouts
+
+`--canary OWNER/REPO` beside `--package` tries the release in one repository
+before the rest:
+
+```sh
+dh dependabot --package npm:typescript@5.8.0 --canary acme/api          # preview
+dh dependabot --package npm:typescript@5.8.0 --canary acme/api --apply  # roll out
+```
+
+- The canary must be one of the selected repositories. It runs first,
+  wherever the config lists it, with the usual policy, holds, grouped-PR
+  matching, agent reviews and head checks, and only its PRs into the default
+  branch count.
+- With `--apply`, once it merged, the other repositories are not read or
+  written (no review, comment, rebase or merge) until CI passes on the exact
+  commit the merge landed on the default branch, as GitHub reports it for the
+  merged PR. The PR head's checks or a newer branch tip do not count.
+- CI passes when the commit's checks and statuses have all finished, none
+  failed (cancelled and timed out count as failed; a rerun that passed
+  replaces the failed run it reruns), at least one passed rather than being
+  skipped, and the same result is read twice in a row, 30 seconds apart, so
+  a workflow that registers late is not missed. No checks yet, pending ones,
+  or a list that cannot be read or is incomplete are not a pass.
+- The wait lasts up to `--canary-timeout` (30m by default); Ctrl-C stops it.
+  Then the other repositories run as usual, in parallel, with eligibility
+  checked afresh; the agent reviews of both stages share `--max-reviews`.
+- The run stops with exit 1, leaving the others untouched, when the canary
+  has no eligible PR (held, failing, none into the default branch, report
+  mode), a merge fails, or CI fails, times out or cannot be confirmed. A
+  merged canary stays merged; the message says so, and that a run without
+  `--canary` rolls out to the rest once you have checked it.
+- The dry run reads every selected repository but merges nothing and waits
+  for nothing. It names the canary's PR, the merges elsewhere that would wait
+  on it, and the `--apply` command, `--canary` kept.
+- One canary and one release per run, with no rollback and no state kept
+  between runs.
 
 Bare `dh` or `deps-handler` prints help and makes no network requests, regardless
 of config availability. On a terminal it appends a one-line pointer to `status`;

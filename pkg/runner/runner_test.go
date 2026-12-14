@@ -632,7 +632,7 @@ func (f *fakeReviewer) Review(_ context.Context, req review.Request) (policy.Ver
 
 func reviewRunner(c github.Client, rv review.Reviewer, apply bool) *Runner {
 	r := newRunner(c, apply)
-	r.Reviewer, r.AgentName = rv, "claude"
+	r.Reviewer, r.AgentName, r.PostReviews = rv, "claude", true
 	return r
 }
 

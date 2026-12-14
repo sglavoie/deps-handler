@@ -40,6 +40,7 @@ func newDependabotView(compact bool) *cobra.Command {
 		allRepos   bool
 		reviews    bool
 		allowMajor bool
+		postReview bool
 		agentName  string
 		maxReviews int
 		open       bool
@@ -47,6 +48,8 @@ func newDependabotView(compact bool) *cobra.Command {
 		packages   []string
 		targets    []string
 		target     *policy.Hold
+		canary     string
+		canaryWait = defaultCanaryTimeout
 		parallel   = runner.DefaultParallel
 		reviewPar  = runner.DefaultReviewParallel
 	)
@@ -54,7 +57,7 @@ func newDependabotView(compact bool) *cobra.Command {
 		Example: `  deps-handler dependabot
   deps-handler dependabot --apply
   deps-handler dependabot --review --apply
-  deps-handler dependabot --package npm:typescript@5.8.0 --apply`,
+  deps-handler dependabot --package npm:typescript@5.8.0 --canary acme/api --apply`,
 		Use:   "dependabot",
 		Short: "Evaluate Dependabot PRs and, with --apply, merge the safe ones",
 		Long: `Evaluate every open Dependabot PR in the configured repositories.
@@ -74,7 +77,8 @@ cached, so a scheduled run does not pay twice for the same update. A dry
 run reviews too, and shows what would be merged. Up to --review-parallel
 agents run at once. --allow-major is an explicit way to request this review
 path for major updates; it never bypasses agent approval, agent_review: false,
-or the other merge checks.
+or the other merge checks. Add --post-review to post each verdict on its
+PR before acting on it; without it, nothing about a review reaches GitHub.
 
 With --repo, only the named repositories run, and with --owner only those
 of the named owners; given both, --repo names repositories of those
@@ -91,6 +95,22 @@ Dependabot's metadata and branch name do not give is left out. The other
 PRs are never read into the run: nothing reviews, comments on, rebases or
 merges them, and they use none of --max-reviews. Matching PRs still meet
 the policy, holds and agent reviews as usual. One release per run.
+
+With --canary OWNER/REPO beside --package, that one selected repository
+goes first, whatever its place in the config: its PRs into the default
+branch for the release are handled as usual, holds, reviews and checks
+included. With --apply, once one merged, the other repositories wait,
+untouched, for CI on the exact commit the merge landed on the default
+branch. CI passes when every check and status on that commit has
+finished, none failed, at least one passed, and the same result is read
+twice in a row, a poll (30s) apart. No checks, pending ones, or a list
+that cannot be read are not a pass. The wait is up to --canary-timeout
+(30m by default), and Ctrl-C stops it. Once CI passes, the other
+repositories run as usual, checked afresh. If the canary has no PR to
+merge, fails to merge, or its CI fails, times out or cannot be confirmed,
+the run stops and exits 1 without touching the others; a merged canary
+stays merged. Without --apply, the run shows what the canary would merge
+and which merges elsewhere would wait on it, and waits for nothing.
 
 With --open, repositories without open Dependabot PRs are left out of the
 report; ones that could not be processed are still shown.
@@ -126,6 +146,9 @@ no repository of; and 130 when interrupted.`,
 			}
 			if maxReviews < 0 {
 				return usageError{errors.New("--max-reviews must not be negative")}
+			}
+			if postReview && !wantReviews {
+				return usageError{errors.New("--post-review needs --review, --agent, or --allow-major")}
 			}
 			if cmd.Flags().Changed("review-parallel") && !wantReviews {
 				return usageError{errors.New("--review-parallel needs --review, --agent, or --allow-major")}
@@ -165,6 +188,21 @@ no repository of; and 130 when interrupted.`,
 					return usageError{errors.New("--by-package and --package cannot be used together; --package already groups by update")}
 				}
 			}
+			if cmd.Flags().Changed("canary") {
+				if target == nil {
+					return usageError{errors.New("--canary needs --package ECOSYSTEM:NAME@VERSION")}
+				}
+				if owner, name, ok := strings.Cut(strings.TrimSpace(canary), "/"); !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+					return usageError{fmt.Errorf("--canary takes one repository as OWNER/REPO, not %q", canary)}
+				}
+				canary = strings.TrimSpace(canary)
+			}
+			if cmd.Flags().Changed("canary-timeout") && canary == "" {
+				return usageError{errors.New("--canary-timeout needs --canary")}
+			}
+			if canaryWait <= 0 {
+				return usageError{errors.New("--canary-timeout must be positive")}
+			}
 			if (byPackage || len(packages) > 0) && format == "json" {
 				return usageError{errors.New("--by-package and --package print text only; status --json gives the full results to group")}
 			}
@@ -177,6 +215,13 @@ no repository of; and 130 when interrupted.`,
 				// A repo the config lacks is a mistake of the command
 				// line, not of the config.
 				return usageError{err}
+			}
+			var canaryRepo config.Repo
+			var others []config.Repo
+			if canary != "" && len(selected) > 0 {
+				if canaryRepo, others, err = splitCanary(selected, canary); err != nil {
+					return usageError{err}
+				}
 			}
 			if len(selected) == 0 {
 				if len(owners) > 0 {
@@ -250,6 +295,7 @@ no repository of; and 130 when interrupted.`,
 				return err
 			}
 			if agent != nil {
+				r.PostReviews = postReview
 				release, err := setupReviews(r, cfg, agent, client, maxReviews)
 				if err != nil {
 					return err
@@ -261,18 +307,48 @@ no repository of; and 130 when interrupted.`,
 			}
 			r.Activity = runnerActivity(status, len(selected), r.AgentName)
 			status.Set(fmt.Sprintf("processing repositories · 0/%d repos", len(selected)))
-			results := r.Run(ctx, selected, progress)
+			next := withRepoSelection(command("dependabot"), repos, owners, allRepos)
+			if target != nil {
+				next += " --package " + shellQuote(target.String())
+			}
+			if canary != "" {
+				next += " --canary " + shellQuote(canary)
+				if cmd.Flags().Changed("canary-timeout") {
+					next += " --canary-timeout " + canaryWait.String()
+				}
+			}
+			var results []runner.RepoResult
+			var canaryErr error
+			var notes []string
+			if canary == "" {
+				results = r.Run(ctx, selected, progress)
+			} else {
+				cc, ok := client.(github.CanaryClient)
+				if !ok {
+					return errNoCanaryClient
+				}
+				rollout := canaryRollout{runner: r, client: cc, canary: canaryRepo, rest: others, timeout: canaryWait, status: status, progress: progress, apply: strings.Replace(next, command("dependabot"), displayCommand("dependabot"), 1) + " --apply",
+					note: func(s string) { notes = append(notes, s) }}
+				results, canaryErr = rollout.run(ctx)
+			}
 			status.Close()
 			if outputErr != nil {
 				return outputErr
 			}
+			// Notes go beside the text report; JSON and Markdown keep stdout
+			// to themselves.
+			noteOut := out
+			if format == "json" || markdown || compact {
+				noteOut = cmd.ErrOrStderr()
+			}
+			for _, n := range notes {
+				if _, err := fmt.Fprintln(noteOut, n); err != nil {
+					return err
+				}
+			}
 			shown := results
 			if open {
 				shown = slices.DeleteFunc(slices.Clone(results), func(r runner.RepoResult) bool { return !report.HasPRs(r) })
-			}
-			next := withRepoSelection(command("dependabot"), repos, owners, allRepos)
-			if target != nil {
-				next += " --package " + shellQuote(target.String())
 			}
 			switch {
 			case format == "json":
@@ -314,6 +390,13 @@ no repository of; and 130 when interrupted.`,
 				if err := report.SummaryWithCommand(out, apply, shown, len(results)-len(shown), next+" --open", elapsed...); err != nil {
 					return err
 				}
+			}
+			if canaryErr != nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), "deps-handler:", canaryErr)
+				if ctx.Err() != nil {
+					return errInterrupted
+				}
+				return exitError{code: 1}
 			}
 			if ctx.Err() != nil {
 				return errInterrupted
@@ -379,7 +462,11 @@ no repository of or another command line mistake.`
 	c.Flags().BoolVar(&allowMajor, "allow-major", false, "let an AI agent approve major updates (implies --review; --apply merges approved PRs)")
 	c.Flags().StringVar(&agentName, "agent", "", "agent to review with: "+config.AgentList()+" (default from config; implies --review)")
 	c.Flags().StringArrayVarP(&targets, "package", "p", nil, "only handle PRs whose every update is exactly `ECOSYSTEM:NAME@VERSION`")
+	c.Flags().StringVar(&canary, "canary", "", "with --package, roll out to this `OWNER/REPO` first and go on only once its post-merge CI passes")
+	c.Flags().DurationVar(&canaryWait, "canary-timeout", defaultCanaryTimeout, "most time to wait for the --canary repository's CI")
+	_ = c.RegisterFlagCompletionFunc("canary", completeFromConfig(func(r config.Repo) string { return r.FullName() }))
 	c.Flags().BoolVar(&open, "open", false, "only report repos with open Dependabot PRs")
+	c.Flags().BoolVar(&postReview, "post-review", false, "with --apply, post each agent verdict as a PR comment (off by default)")
 	c.Flags().IntVar(&maxReviews, "max-reviews", 10, "most agent reviews in one run (0 for no limit)")
 	c.Flags().IntVar(&parallel, "parallel", runner.DefaultParallel, "most repositories processed at once")
 	c.Flags().IntVar(&reviewPar, "review-parallel", runner.DefaultReviewParallel, "most agent reviews run at once")

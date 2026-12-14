@@ -117,6 +117,22 @@ func TestReviewCommentFromDryRunCacheAndDeduplication(t *testing.T) {
 	}
 }
 
+func TestReviewCommentsAreOptIn(t *testing.T) {
+	c := &fakeClient{repo: testutil.Repo(testutil.PR(1, "lib:major"))}
+	r := reviewRunner(c, &fakeReviewer{}, true)
+	r.PostReviews = false
+	if res := r.RunRepo(context.Background(), repoCfg); res.Failed() || len(c.comments) != 0 {
+		t.Fatalf("posted without opting in: %+v, %v", res, c.comments)
+	}
+}
+
+func TestReviewCommentShowsQuotesPlainly(t *testing.T) {
+	got := quoteReview(`leaves "JAVA_HOME" & the Dockerfile's <step>`)
+	if want := `> leaves "JAVA\_HOME" &amp; the Dockerfile's &lt;step&gt;`; got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+}
+
 func TestReportModeDoesNotPostReviewComments(t *testing.T) {
 	c := &fakeClient{repo: testutil.Repo(testutil.PR(1, "lib:major"))}
 	rc := repoCfg

@@ -134,12 +134,15 @@ type PullRequest struct {
 }
 
 type Repo struct {
-	FullName      string        `json:"full_name"`
-	Archived      bool          `json:"archived"`
-	Permission    string        `json:"permission"` // ADMIN, MAINTAIN, WRITE, TRIAGE, READ
-	SquashAllowed bool          `json:"squash_allowed"`
-	MergeAllowed  bool          `json:"merge_allowed"`
-	RebaseAllowed bool          `json:"rebase_allowed"`
+	FullName      string `json:"full_name"`
+	Archived      bool   `json:"archived"`
+	Permission    string `json:"permission"` // ADMIN, MAINTAIN, WRITE, TRIAGE, READ
+	SquashAllowed bool   `json:"squash_allowed"`
+	MergeAllowed  bool   `json:"merge_allowed"`
+	RebaseAllowed bool   `json:"rebase_allowed"`
+	// DefaultBranch is the repository's default branch; empty when GitHub
+	// did not say.
+	DefaultBranch string        `json:"default_branch,omitempty"`
 	PullRequests  []PullRequest `json:"pull_requests"`
 	// OpenPRCount is how many open Dependabot PRs GitHub reports, which can
 	// exceed the number fetched into PullRequests.
@@ -365,6 +368,7 @@ query($owner: String!, $name: String!, $search: String!) {
     squashMergeAllowed
     mergeCommitAllowed
     rebaseMergeAllowed
+    defaultBranchRef { name }
   }
   search(query: $search, type: ISSUE, first: 100) {
     issueCount
@@ -432,6 +436,7 @@ type gqlRepo struct {
 		SquashMergeAllowed bool
 		MergeCommitAllowed bool
 		RebaseMergeAllowed bool
+		DefaultBranchRef   *struct{ Name string }
 	}
 	Search *struct {
 		IssueCount *int
@@ -532,6 +537,9 @@ func (c *client) FetchRepo(ctx context.Context, owner, name string) (*Repo, erro
 		OpenPRCount:   *resp.Search.IssueCount,
 		SearchCount:   len(resp.Search.Nodes),
 		FetchedAt:     time.Now(),
+	}
+	if b := resp.Repository.DefaultBranchRef; b != nil {
+		r.DefaultBranch = b.Name
 	}
 	for _, n := range resp.Search.Nodes {
 		if n.Number <= 0 {

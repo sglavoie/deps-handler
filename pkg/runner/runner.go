@@ -148,6 +148,13 @@ type Runner struct {
 	// update to that one release alone; see policy.Hold.Targets. The others
 	// are never evaluated, reviewed, commented on, rebased or merged.
 	Target *policy.Hold
+	// DefaultBranchOnly limits every read of a repository to the PRs into
+	// its default branch, as a canary's merge must land there; a repository
+	// whose default branch GitHub does not name then has none.
+	DefaultBranchOnly bool
+	// PostReviews posts each verdict on its PR in apply mode. Off by
+	// default: publishing an agent's review must be opted into.
+	PostReviews bool
 	// Verdicts keeps verdicts between runs; nil keeps them for this run.
 	Verdicts *review.Cache
 	// verdictsMu keeps storing a verdict and asking Verdicts whether that
@@ -213,12 +220,19 @@ func New(c github.Client, viewer string, apply bool) *Runner {
 // Run or an external RunRepo call on the same Runner.
 func (r *Runner) Run(ctx context.Context, repos []config.Repo, progress func(RepoResult)) []RepoResult {
 	// These belong to one run, not to the lifetime of a library client.
-	// In particular, an owner's policy must be read again before any writes.
-	r.orgFiles = nil
 	r.writesBlocked.Store(false)
 	r.reviewsStarted.Store(0)
 	r.reviewsOnce = sync.Once{}
 	r.reviewSlots = nil
+	return r.Continue(ctx, repos, progress)
+}
+
+// Continue is Run as a later stage of the same run: the reviews of earlier
+// stages count against MaxReviews, and a write a rate limit blocked stays
+// blocked. Policies are read again, as eligibility may have changed.
+func (r *Runner) Continue(ctx context.Context, repos []config.Repo, progress func(RepoResult)) []RepoResult {
+	// An owner's policy must be read again before any writes.
+	r.orgFiles = nil
 	warnings := r.warnings
 	r.warnings = nil
 
@@ -520,7 +534,7 @@ func (r *Runner) RunRepoWithSetup(ctx context.Context, rc config.Repo, setup fun
 		decisions := policy.EvaluateAfter(repo, rc.Policy, r.Viewer, judge, refused, r.Holds)
 		res.Decisions = decisions
 		res.Findings = policy.Diagnose(repo, rc.Policy, decisions)
-		if apply {
+		if apply && r.PostReviews {
 			for _, d := range decisions {
 				if d.Verdict == nil {
 					continue
@@ -777,7 +791,7 @@ func (r *Runner) fetch(ctx context.Context, rc config.Repo) (*github.Repo, error
 	repo, err := github.Again(ctx, r.PollInterval, r.sleep, func() (*github.Repo, error) {
 		return r.Client.FetchRepo(ctx, rc.Owner, rc.Name)
 	})
-	if err != nil || r.Target == nil {
+	if err != nil || (r.Target == nil && !r.DefaultBranchOnly) {
 		return repo, err
 	}
 	// shortcut: an unrelated PR already moving no longer holds the rebase
@@ -786,7 +800,7 @@ func (r *Runner) fetch(ctx context.Context, rc config.Repo) (*github.Repo, error
 	scoped := *repo
 	scoped.PullRequests = nil
 	for _, pr := range repo.PullRequests {
-		if r.Target.Targets(&pr) {
+		if (r.Target == nil || r.Target.Targets(&pr)) && (!r.DefaultBranchOnly || repo.DefaultBranch != "" && pr.BaseRef == repo.DefaultBranch) {
 			scoped.PullRequests = append(scoped.PullRequests, pr)
 		}
 	}

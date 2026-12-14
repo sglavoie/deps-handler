@@ -52,6 +52,7 @@ The server reads these environment variables:
 | `DMC_REPOS` | Optional comma-separated repository allowlist |
 | `DMC_REVIEW_AGENT` | `api` (default), `claude`, or `codex` |
 | `DMC_REVIEW_URL`, `DMC_REVIEW_MODEL` | Model endpoint and name when using `api` |
+| `DMC_REVIEW_COMMENTS` | `true` to post each verdict on its PR, default false |
 
 The remaining review settings are documented at the top of
 [`cmd/server/main.go`](../../cmd/server/main.go). The server exposes

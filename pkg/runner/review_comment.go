@@ -3,7 +3,6 @@ package runner
 import (
 	"crypto/sha256"
 	"fmt"
-	"html"
 	"regexp"
 	"strings"
 
@@ -58,7 +57,10 @@ func (r *Runner) reviewComment(rc config.Repo, d policy.Decision) string {
 	return body
 }
 
+// Only &, < and > become entities: an entity holding '#' would itself be
+// escaped below and show up literally, as &#34; did for quotes.
 var reviewMarkup = strings.NewReplacer(
+	"&", "&amp;", "<", "&lt;", ">", "&gt;",
 	`\`, `\\`, "`", "\\`", "*", `\*`, "_", `\_`, "[", `\[`, "]", `\]`,
 	"!", `\!`, "~", `\~`, "$", `\$`, "|", `\|`, "#", `\#`,
 )
@@ -70,8 +72,7 @@ var reviewAutolink = regexp.MustCompile(`(?i)://|www\.|#[0-9]|GH-[0-9]`)
 // blockquotes alone would still publish external resources. Mentions must
 // neither notify users nor command bots.
 func quoteReview(s string) string {
-	s = html.EscapeString(review.Clean(s))
-	s = reviewMarkup.Replace(s)
+	s = reviewMarkup.Replace(review.Clean(s))
 	s = reviewAutolink.ReplaceAllStringFunc(s, func(m string) string {
 		return m[:len(m)-1] + "\u200b" + m[len(m)-1:]
 	})

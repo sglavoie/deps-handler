@@ -102,3 +102,21 @@ func TestTargetsNeedsEveryUpdateToMatch(t *testing.T) {
 		}
 	}
 }
+
+// A canary's later stage is the same run: its reviews still count.
+func TestContinueKeepsReviewBudget(t *testing.T) {
+	r := New(nil, "me", false)
+	r.MaxReviews = 1
+	r.Run(context.Background(), nil, nil)
+	if !r.startReview() {
+		t.Fatal("first review refused")
+	}
+	r.Continue(context.Background(), nil, nil)
+	if r.startReview() {
+		t.Error("Continue reset the review budget")
+	}
+	r.Run(context.Background(), nil, nil)
+	if !r.startReview() {
+		t.Error("Run kept the last run's budget")
+	}
+}

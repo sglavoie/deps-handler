@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -266,27 +267,16 @@ func (c *prClient) baseChecks(ctx context.Context, s PRSnapshot) BaseChecks {
 		b.EvidenceError = "base commit is missing"
 		return b
 	}
-	var out struct {
-		Repository *struct {
-			Object *struct {
-				OID               string
-				StatusCheckRollup json.RawMessage
-			}
-		}
-	}
-	err := c.gql.DoWithContext(ctx, baseChecksQuery, map[string]any{"owner": s.Target.Owner, "name": s.Target.Repo, "oid": s.BaseOID}, &out)
-	if err != nil {
-		b.EvidenceError = "base checks unavailable: " + err.Error()
-		return b
-	}
-	if out.Repository == nil || out.Repository.Object == nil || out.Repository.Object.OID != s.BaseOID {
+	var err error
+	b.Checks, b.ChecksComplete, err = c.CommitChecks(ctx, s.Target.Owner, s.Target.Repo, s.BaseOID)
+	switch {
+	case errors.Is(err, errCommitMismatch):
 		b.EvidenceError = "base checks do not identify the recorded base commit"
-		return b
-	}
-	b.Checks, b.ChecksComplete, err = parsePRChecks(out.Repository.Object.StatusCheckRollup)
-	if err != nil {
+	case errors.Is(err, errChecksUnavailable):
+		b.EvidenceError = "base " + err.Error()
+	case err != nil:
 		b.EvidenceError = err.Error()
-	} else if !b.ChecksComplete {
+	case !b.ChecksComplete:
 		b.EvidenceError = "base check list is incomplete; only the first 100 contexts were read"
 	}
 	return b

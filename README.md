@@ -82,7 +82,16 @@ $ dh dependabot --package npm:typescript@5.8.0
 $ dh dependabot --package npm:typescript@5.8.0 --apply
 ```
 
-See [targeted merges](docs/behaviour.md#targeted-merges).
+To try it in one repository first, add `--canary`: that repository merges
+first, and the others wait until CI passes on the commit it landed:
+
+```text
+$ dh dependabot --package npm:typescript@5.8.0 --canary acme/api
+$ dh dependabot --package npm:typescript@5.8.0 --canary acme/api --apply
+```
+
+See [targeted merges](docs/behaviour.md#targeted-merges) and
+[canary rollouts](docs/behaviour.md#canary-rollouts).
 
 Bare `dh` or `deps-handler` prints help, with a pointer to `status` on a terminal.
 It makes no network requests and needs no config. Piped bare output and explicit
@@ -788,8 +797,9 @@ model provider (for `api`, wherever `api.url` points).
 [Agent review](docs/behaviour.md#agent-review) says exactly what each
 agent can reach.
 
-With `--apply`, deps-handler posts the reviewer's decision, reasoning and
-concerns as a PR comment before merging or leaving the reviewed PR alone.
+With `--apply --post-review`, deps-handler posts the reviewer's decision,
+reasoning and concerns as a PR comment before merging or leaving the
+reviewed PR alone. Without `--post-review`, no review is posted.
 Cached verdicts are posted too; an identical comment by the current GitHub
 user among the PR's latest 50 comments is reused. Review failures get an
 explanation as well. If posting fails, processing that repository stops

@@ -29,6 +29,8 @@ type Review struct {
 	Model string
 	// PerDay bounds each installation's reviews over any 24 hours.
 	PerDay int
+	// PostComments posts each verdict on its PR; off unless opted into.
+	PostComments bool
 	// Timeout bounds one review, checkout included.
 	Timeout time.Duration
 	// Dir holds the checkouts and verdicts, per installation.
@@ -88,7 +90,7 @@ func (s *Service) setupReview(ctx context.Context, log *slog.Logger, r *runner.R
 		log.Error("no agent review", "err", err)
 		return fmt.Errorf("open verdict cache: %w", err)
 	}
-	r.AgentName, r.Verdicts = rv.Model, verdicts
+	r.AgentName, r.Verdicts, r.PostReviews = rv.Model, verdicts, rv.PostComments
 	left := rv.PerDay - done
 	if left <= 0 {
 		log.Info("no agent review: the installation's reviews for the day are used", "per_day", rv.PerDay)

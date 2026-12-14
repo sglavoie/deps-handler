@@ -90,7 +90,7 @@ func (r agentRun) Run(_ context.Context, dir, prompt string) (review.Answer, err
 
 func withReview(t *testing.T, s *Service, a *agent, repo string, perDay int) {
 	s.Review = &Review{
-		Agent: a.build, Model: "qwen-test", PerDay: perDay, Timeout: time.Minute, Dir: t.TempDir(),
+		Agent: a.build, Model: "qwen-test", PerDay: perDay, Timeout: time.Minute, Dir: t.TempDir(), PostComments: true,
 		CheckoutURL: func(string, string) string { return "file://" + repo },
 	}
 }

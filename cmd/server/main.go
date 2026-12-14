@@ -30,6 +30,7 @@
 //	DMC_REVIEW_TOOLS       false to let the model judge from the prompt alone
 //	DMC_REVIEWS_PER_DAY    each installation's reviews over 24 hours (default 20)
 //	DMC_REVIEW_TIMEOUT     one review's limit (default 20m)
+//	DMC_REVIEW_COMMENTS    true to post each verdict on its PR (default false)
 //	DMC_REPOS              if set, the only repositories it runs, as
 //	                       owner/name separated by commas, whatever the
 //	                       installations reach
@@ -293,8 +294,13 @@ func loadReview(db string) (*service.Review, error) {
 	if err != nil || timeout < time.Minute {
 		return nil, errors.New("DMC_REVIEW_TIMEOUT: want a duration of at least 1m")
 	}
+	// Posting verdicts on PRs is opt-in.
+	post, err := strconv.ParseBool(or(os.Getenv("DMC_REVIEW_COMMENTS"), "false"))
+	if err != nil {
+		return nil, errors.New("DMC_REVIEW_COMMENTS: want true or false")
+	}
 	return &service.Review{
-		Agent: agent,
+		Agent: agent, PostComments: post,
 		Model: model, PerDay: perDay, Timeout: timeout, Dir: reviewDir(db),
 		Available: available,
 	}, nil
