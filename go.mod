@@ -8,10 +8,10 @@ require (
 	github.com/bradleyfalzon/ghinstallation/v2 v2.19.0
 	github.com/cli/go-gh/v2 v2.17.1
 	github.com/google/go-github/v88 v88.0.0
-	github.com/jedib0t/go-pretty/v6 v6.9.6
+	github.com/jedib0t/go-pretty/v6 v6.10.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
-	golang.org/x/term v0.48.0
+	golang.org/x/term v0.49.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.64.0
 )
